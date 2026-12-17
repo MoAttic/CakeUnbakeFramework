@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from importlib.metadata import entry_points
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from cakeunbake.project import Toolchain, Version
 
@@ -55,7 +55,11 @@ class Library:
 
 
 class Plugin:
-    """The base every console plugin extends. Subclasses set the class fields and implement `unpack`."""
+    """The base every console plugin extends. Subclasses set the class fields and implement `unpack` and `header`.
+
+    `report_kind` names the cart kind of the progress report: empty for a cartridge, `disc` for a program read
+    from a disc.
+    """
 
     name = ""
     title = ""
@@ -65,9 +69,15 @@ class Plugin:
     asflags: tuple[str, ...] = ()
     libraries: tuple[Library, ...] = ()
     source_suffixes = (".c", ".cpp", ".cc", ".cxx", ".s", ".S")
+    report_kind = ""
 
     def unpack(self, dump: bytes, version: Version) -> Program:
         raise NotImplementedError
+
+    def header(self, version: Version, program: Program, title: str) -> dict[str, Any]:
+        """The header block of the image for the progress cart: its byte count under `bytes` and its parsed
+        fields, never its bytes. `title` is the project title, for an image that names no title of its own."""
+        raise PluginError(f"the {self.name} plugin writes no report header")
 
     def readers(self) -> list[Reader]:
         """Dig readers that only this console needs, run after the core readers."""

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -182,10 +182,7 @@ def apply(project: Project, step: Step) -> list[Path]:
         if step.op == "name":
             for folder, _units, symbols in maps:
                 if any(s.name == old for s in symbols):
-                    named = [
-                        Symbol(new if s.name == old else s.name, s.address, s.size, s.kind, s.unit) for s in symbols
-                    ]
-                    write_symbols(folder, named)
+                    write_symbols(folder, [replace(s, name=new) if s.name == old else s for s in symbols])
                     touched.append(folder / "symbols.tsv")
         for path in source_files(project):
             text = path.read_text(encoding="utf-8")
@@ -197,13 +194,8 @@ def apply(project: Project, step: Step) -> list[Path]:
         old, new = step.get("from"), step.get("to")
         for folder, units, symbols in maps:
             if any(u.path == old for u in units):
-                write_units(
-                    folder, [Unit(new if u.path == old else u.path, u.region, u.start, u.end, u.kind) for u in units]
-                )
-                write_symbols(
-                    folder,
-                    [Symbol(s.name, s.address, s.size, s.kind, new if s.unit == old else s.unit) for s in symbols],
-                )
+                write_units(folder, [replace(u, path=new) if u.path == old else u for u in units])
+                write_symbols(folder, [replace(s, unit=new) if s.unit == old else s for s in symbols])
                 touched += [folder / "units.tsv", folder / "symbols.tsv"]
         touched += _move_files(project, _stem(old), _stem(new))
     elif step.op == "split":
@@ -213,18 +205,13 @@ def apply(project: Project, step: Step) -> list[Path]:
             changed = False
             for u in units:
                 if u.path == unit_path and u.start < at < u.end:
-                    out += [Unit(u.path, u.region, u.start, at, u.kind), Unit(new, u.region, at, u.end, u.kind)]
+                    out += [replace(u, end=at), replace(u, path=new, start=at)]
                     changed = True
                 else:
                     out.append(u)
             if changed:
                 write_units(folder, out)
-                moved = [
-                    Symbol(
-                        s.name, s.address, s.size, s.kind, new if s.unit == unit_path and s.address >= at else s.unit
-                    )
-                    for s in symbols
-                ]
+                moved = [replace(s, unit=new) if s.unit == unit_path and s.address >= at else s for s in symbols]
                 write_symbols(folder, moved)
                 touched += [folder / "units.tsv", folder / "symbols.tsv"]
     elif step.op == "struct":

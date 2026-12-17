@@ -8,7 +8,7 @@ program, and its hash of record is SHA-256.
 from __future__ import annotations
 
 import re
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from cakeunbake.binary.elf import Elf, ElfError
 from cakeunbake.binary.iso9660 import Iso9660, IsoError
@@ -18,6 +18,8 @@ from cakeunbake.project import Version
 
 BOOT_LINE = re.compile(r"^\s*BOOT2?\s*=\s*cdrom0?:\\?([^;\s]+)", re.I | re.M)
 CODE_SECTIONS = (".text", ".vutext", ".init", ".fini")
+SERIAL = re.compile(r"^([A-Z]{4})_(\d{3})\.(\d{2})$")
+ELF32_PHDR = 32
 
 
 def boot_program(disc: Iso9660) -> str:
@@ -32,6 +34,7 @@ class Ps2Plugin(Plugin):
     name = "ps2"
     title = "PlayStation 2"
     hash_algorithm = "sha256"
+    report_kind = "disc"
     abi = Abi(name="eabi", processor="r5900", little=True, pointer_bits=32, register_bits=128)
     families: ClassVar[dict[str, tuple[str, ...]]] = {
         "ee-gcc": ("-G0", "-EL", "-mips3", "-mcpu=r5900", "-mabi=eabi"),
@@ -55,6 +58,24 @@ class Ps2Plugin(Plugin):
 
     def image_name(self, version: Version, program: Program) -> str:
         return program.name
+
+    def header(self, version: Version, program: Program, title: str) -> dict[str, Any]:
+        """The ELF header and program headers of the program. The disc keeps no title, country or release in
+        the program, so those come from the project title and the `country` and `release` of `[[version]]`."""
+        if program.elf is None:
+            raise PluginError(f"version {version.name}: the program holds no ELF header")
+        serial = SERIAL.match(program.name)
+        return {
+            "kind": "elf",
+            "bytes": program.elf.ehsize + ELF32_PHDR * len(program.elf.segments),
+            "entry_point": program.entry,
+            "name": dict(version.facts).get("title", title),
+            "game_id": f"{serial.group(1)}-{serial.group(2)}{serial.group(3)}" if serial else program.name,
+            "country": version.fact("country"),
+            "release": version.fact("release"),
+            "sections": len(program.elf.sections),
+            "segments": len(program.elf.segments),
+        }
 
     def unpack(self, dump: bytes, version: Version) -> Program:
         container: list[tuple[str, int, str]] = []

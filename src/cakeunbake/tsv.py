@@ -29,6 +29,15 @@ def write(path: Path, columns: Sequence[str], rows: Iterable[Sequence[object] | 
     return len(lines) - 1
 
 
+def columns(path: Path) -> list[str]:
+    """The header of a table. A missing or empty file has no columns."""
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8") as handle:
+        head = handle.readline().rstrip("\r\n")
+    return head.split("\t") if head else []
+
+
 def read(path: Path) -> list[dict[str, str]]:
     """The rows of a table as mappings by column name. A missing file reads as no rows."""
     if not path.exists():

@@ -4,6 +4,8 @@ Rules, by family:
 
 - placeholder: counts of `func_`, `D_`, `unk`, `sub_`, `LAB_` and `code_` names and of INCLUDE_ASM stand ins.
   A count is an error only above its budget in `[guard.budget]`, so a tree ratchets them down.
+- budget: `[guard.budget]` may also name a rule below, such as `"cheat.inline-asm" = 120`. While its findings
+  number no more than the budget they are listed and do not fail, and above it every one is an error.
 - cheat: inline assembly, assembler macros, FAKEMATCH, NON_MATCHING, raw words and `.incbin` in tracked assembly,
   and raw pointer offset casts.
 - header: a prototype declared by more than one header, a function another unit calls that no header declares,
@@ -18,14 +20,15 @@ from __future__ import annotations
 import os
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 from cakeunbake.dig.proposal import CASES
 from cakeunbake.guard.cheats import INCLUDE_ASM, asm_hits, c_hits
 from cakeunbake.guard.source import HEADER_SUFFIXES, definitions, language, line_of, strip
 from cakeunbake.plugin import Plugin
-from cakeunbake.project import Project
+from cakeunbake.project import Project, ProjectError
 
 PLACEHOLDERS = {
     "func_": re.compile(r"\bfunc_[0-9A-Fa-f]{6,8}\b"),
@@ -40,6 +43,40 @@ TYPEDEF_STRUCT = re.compile(
     r"\btypedef\s+(?:struct|union|enum)\s*(?P<tag>\w+)?\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}\s*(?P<name>\w+)\s*;"
 )
 RESERVED = re.compile(r"^(__|_[A-Z])")
+CHEATS = ("inline-asm", "pointer-offset", "int-pointer", "fakematch", "non-matching", "macro", "raw-word", "incbin")
+RULES = frozenset(
+    {
+        *(f"cheat.{c}" for c in CHEATS),
+        "header.duplicate",
+        "header.owner",
+        "header.unit-extern",
+        "naming.file",
+        "naming.function",
+        "naming.reserved",
+        "naming.type",
+    }
+)
+COUNTED = frozenset({*PLACEHOLDERS, "INCLUDE_ASM"})
+
+
+def budget_table(raw: dict[str, Any]) -> dict[str, int]:
+    """`[guard.budget]` by key: a placeholder prefix or a rule name, written quoted or as a dotted key."""
+    flat: dict[str, Any] = {}
+    for key, value in raw.items():
+        if isinstance(value, dict):
+            flat.update({f"{key}.{inner}": v for inner, v in value.items()})
+        else:
+            flat[key] = value
+    unknown = sorted(set(flat) - RULES - COUNTED)
+    if unknown:
+        raise ProjectError(
+            f"cakeunbake.toml: guard.budget keys {', '.join(unknown)} are not known. "
+            f"Use a placeholder prefix ({', '.join(sorted(COUNTED))}) or a rule ({', '.join(sorted(RULES))})"
+        )
+    wrong = sorted(k for k, v in flat.items() if not isinstance(v, int) or isinstance(v, bool) or v < 0)
+    if wrong:
+        raise ProjectError(f"cakeunbake.toml: guard.budget {', '.join(wrong)} must be a count of zero or more")
+    return {k: int(v) for k, v in flat.items()}
 
 
 @dataclass(frozen=True)
@@ -51,7 +88,8 @@ class Finding:
     error: bool = True
 
     def text(self) -> str:
-        return f"{self.path}:{self.line}: {self.rule}: {self.message}"
+        held = "" if self.error else " (under budget)"
+        return f"{self.path}:{self.line}: {self.rule}: {self.message}{held}"
 
 
 @dataclass
@@ -67,7 +105,8 @@ class LintReport:
     def lines(self) -> list[str]:
         out = [f.text() for f in self.findings]
         counts = ", ".join(f"{k} {self.counts[k]}" for k in sorted(self.counts)) or "none"
-        out.append(f"lint: {self.files} files, {len(self.errors)} errors, placeholders {counts}")
+        held = len(self.findings) - len(self.errors)
+        out.append(f"lint: {self.files} files, {len(self.errors)} errors, {held} under budget, placeholders {counts}")
         return out
 
 
@@ -170,16 +209,22 @@ def lint(project: Project, plugin: Plugin, paths: list[Path] | None = None) -> L
                     rel, line, "header.owner", f"{name} is called from {sorted(callers)[0]} and no header declares it"
                 )
             )
-    budgets = project.guard.get("budget", {})
+    budgets = budget_table(project.guard.get("budget", {}))
+    by_rule = Counter(f.rule for f in report.findings)
+    for rule in sorted(RULES & budgets.keys()):
+        count, budget = by_rule[rule], budgets[rule]
+        if count <= budget:
+            report.findings = [replace(f, error=False) if f.rule == rule else f for f in report.findings]
+        else:
+            report.findings.append(
+                Finding("cakeunbake.toml", 1, f"budget.{rule}", f"{count} {rule} findings, over the budget of {budget}")
+            )
     for prefix, count in sorted(report.counts.items()):
-        budget = budgets.get(prefix)
-        if isinstance(budget, int) and count > budget:
+        limit = budgets.get(prefix)
+        if limit is not None and count > limit:
             report.findings.append(
                 Finding(
-                    "cakeunbake.toml",
-                    1,
-                    f"placeholder.{prefix}",
-                    f"{count} {prefix} names, over the budget of {budget}",
+                    "cakeunbake.toml", 1, f"placeholder.{prefix}", f"{count} {prefix} names, over the budget of {limit}"
                 )
             )
     report.findings.sort(key=lambda f: (f.path, f.line, f.rule))

@@ -102,7 +102,7 @@ def test_ps2_end_to_end(ps2_tree: Tree) -> None:
     assert states == {"main": "exact", "GameInit": "exact", "sceGsSync": "unmatched"}
     assert json.loads((root / "build" / "us" / "data-exact.json").read_text()) == [[PS2_RODATA, PS2_RODATA + 8]]
     assert (root / "build" / "us" / "SLUS_000.01").read_bytes() == ps2_elf()
-    entry = json.loads((root / "progress.json").read_text())["versions"][0]
+    entry = json.loads((root / "progress.json").read_text())["carts"][0]
     assert entry["functions"]["exact"] == 2 and entry["data"]["exact"] == 8
     assert entry["hash"] == {
         "algorithm": "sha256",

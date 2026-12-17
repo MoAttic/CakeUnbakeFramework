@@ -9,7 +9,7 @@ block reads as one region that loads at the entry point.
 from __future__ import annotations
 
 import struct
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from cakeunbake.plugin import Abi, Library, Plugin, PluginError
 from cakeunbake.program import Program, Region
@@ -20,6 +20,17 @@ V64 = 0x37804012
 N64 = 0x40123780
 HEADER_SIZE = 0x40
 BOOT_END = 0x1000
+COUNTRIES = {
+    "A": "All",
+    "D": "Germany",
+    "E": "North America",
+    "F": "France",
+    "I": "Italy",
+    "J": "Japan",
+    "P": "Europe",
+    "S": "Spain",
+    "U": "Australia",
+}
 
 
 def to_z64(data: bytes) -> tuple[bytes, str]:
@@ -62,6 +73,30 @@ class N64Plugin(Plugin):
 
     def image_name(self, version: Version, program: Program) -> str:
         return f"{version.name}.z64"
+
+    def header(self, version: Version, program: Program, title: str) -> dict[str, Any]:
+        data = program.data
+        pi, clock, entry, release, crc1, crc2 = struct.unpack_from(">IIIIII", data, 0)
+        major, letter = (release >> 8) & 0xFF, release & 0xFF
+        code = data[0x3E:0x3F].decode("latin-1")
+        return {
+            "bytes": BOOT_END,
+            "pi": {
+                "release": (pi >> 20) & 0xF,
+                "page_size": (pi >> 16) & 0xF,
+                "pulse_width": (pi >> 8) & 0xFF,
+                "latency": pi & 0xFF,
+            },
+            "clock_rate": clock,
+            "entry_point": entry,
+            "release": f"{major // 10}.{major % 10}{chr(letter) if 0x41 <= letter <= 0x5A else ''}" if major else "",
+            "crc1": crc1,
+            "crc2": crc2,
+            "name": data[0x20:0x34].decode("latin-1").rstrip("\x00 ") or title,
+            "game_id": data[0x3B:0x3F].decode("latin-1").rstrip("\x00 "),
+            "country": COUNTRIES.get(code, code),
+            "version": data[0x3F],
+        }
 
     def unpack(self, dump: bytes, version: Version) -> Program:
         data, order = to_z64(dump)

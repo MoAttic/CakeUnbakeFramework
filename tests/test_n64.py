@@ -139,8 +139,9 @@ def test_n64_end_to_end(n64_tree: Tree) -> None:
 
     assert run(n64_tree, "report") == 0
     progress = json.loads((root / "progress.json").read_text())
-    entry = progress["versions"][0]
-    assert entry["functions"] == {"exact": 1, "fuzzy": 1, "unmatched": 2, "total": 4}
+    assert progress["schema"] == 2
+    entry = progress["carts"][0]
+    assert entry["functions"] == {"matched": 2, "exact": 1, "fuzzy": 1, "total": 4}
     assert entry["code"]["exact"] == 32 and entry["hash"]["match"] is True
     assert entry["hash"]["algorithm"] == "sha1" and entry["hash"]["expected"] == n64_tree.digest
     readme = (root / "README.md").read_text()
@@ -149,7 +150,8 @@ def test_n64_end_to_end(n64_tree: Tree) -> None:
     assert not any(line.lstrip().startswith("|") for line in readme.splitlines())
     assert (root / "docs" / "overview-us.svg").read_text().startswith("<svg")
     doc = json.loads((root / "docs" / "map-us.json").read_text())
-    assert [f[0] for f in doc["functions"]] == ["PlayerUpdate", "PlayerHelper", "EnemyThink", "osInitialize"]
+    assert [f[0] for f in doc["fns"]] == ["PlayerUpdate", "PlayerHelper", "EnemyThink", "osInitialize"]
+    assert doc["fns"][0][3:] == [100.0, "src/game/player.c", 5]
 
     assert run(n64_tree, "lint") == 0
     assert run(n64_tree, "phase") == 0

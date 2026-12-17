@@ -1,8 +1,15 @@
-"""The report command: progress.json, docs/map-<v>.json, docs/overview-<v>.svg and the README progress block.
+"""The report command: progress.json, docs/map-<v>.json, docs/report-<v>.json, docs/overview-<v>.svg and the README
+progress block.
 
 Every figure is read from what the build measured (`build/<v>/functions.tsv`, `data-exact.json`, `verify.json`)
 and from the map. A function counts exact, fuzzy or unmatched as the build judged it. Code bytes follow their
 functions. Data bytes count exact only where a placed object's data section equals the original.
+
+progress.json is schema 2: one cart per version with the `code`, `data` and `functions` it holds (`matched` is
+exact and fuzzy together), the `blobs` no code or data region covers, and the parsed `header` block the plugin
+reads. docs/map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data
+and header spans by file offset. A tree with its own build writes `functions.tsv` and `data-exact.json` in these
+columns, and the report reads them the same way.
 """
 
 from __future__ import annotations
@@ -13,11 +20,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cakeunbake import tsv
-from cakeunbake.phase1.model import read_units
+from cakeunbake.guard.source import definitions, strip
+from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units
 from cakeunbake.plugin import Plugin
 from cakeunbake.program import Program
-from cakeunbake.project import Project, Version
+from cakeunbake.project import Project, ProjectError, Version
 
 START = "<!-- progress -->"
 END = "<!-- /progress -->"
@@ -48,65 +55,115 @@ class UnitFunction:
 
 @dataclass(frozen=True)
 class Measured:
-    entry: dict[str, Any]
-    functions: list[tuple[str, int, int, str, float, str]]
+    cart: dict[str, Any]
+    functions: list[list[Any]]
     spans: dict[str, list[tuple[int, int]]]
+    data_spans: list[tuple[int, int]]
     unit_functions: list[UnitFunction]
     unit_paths: list[str]
 
 
+def merge(ranges: list[tuple[int, int]], floor: int = 0) -> list[tuple[int, int]]:
+    """The ranges sorted and joined where they touch, each cut to start at `floor` or later."""
+    out: list[tuple[int, int]] = []
+    for a, b in sorted((max(a, floor), b) for a, b in ranges):
+        if a >= b:
+            continue
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
+def _bucket(exact: int, fuzzy: int, total: int) -> dict[str, int]:
+    return {"matched": exact + fuzzy, "total": total, "exact": exact, "fuzzy": fuzzy}
+
+
+def _required(path: Path, what: str) -> Path:
+    if not path.is_file():
+        raise ProjectError(f"{path} is not there: run cakeunbake build or the tree's own build to write {what}")
+    return path
+
+
+class _Lines:
+    """The line of each function definition in a tracked source, read once per file."""
+
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.files: dict[str, dict[str, int]] = {}
+
+    def of(self, source: str, name: str) -> int:
+        if source not in self.files:
+            path = self.root / source
+            text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+            self.files[source] = {d.name: d.line for d in definitions(strip(text)) if d.body}
+        return self.files[source].get(name, 0)
+
+
 def measure(project: Project, plugin: Plugin, version: Version, program: Program) -> Measured:
     build_dir = project.build / version.name
-    rows = tsv.read(build_dir / "functions.tsv")
-    if not rows:
-        raise FileNotFoundError(f"{build_dir / 'functions.tsv'} is not there: run cakeunbake build")
+    _columns, rows = read_table(_required(build_dir / "functions.tsv", "the judged functions"), MEASURED_COLUMNS)
     verdict = json.loads((build_dir / "verify.json").read_text()) if (build_dir / "verify.json").is_file() else {}
-    data_exact = [tuple(x) for x in json.loads((build_dir / "data-exact.json").read_text())]
-    functions = []
+    data_exact = [tuple(x) for x in json.loads(_required(build_dir / "data-exact.json", "the exact data").read_text())]
+    header = plugin.header(version, program, project.title)
+    head = int(header["bytes"])
+    lines = _Lines(project.root)
+    functions: list[list[Any]] = []
     unit_functions = []
     code = dict.fromkeys(STATES, 0)
     count = dict.fromkeys(STATES, 0)
+    exact_spans = []
+    fuzzy_spans = []
     for r in rows:
         address, size, state = int(r["address"], 16), int(r["size"]), r["state"]
         score = float(r["score"])
         offset = program.offset_of(address)
-        functions.append((r["name"], offset if offset is not None else 0, size, state, score, r["source"]))
-        unit_functions.append(UnitFunction(r["name"], address, size, r["unit"], state, score, r["source"]))
+        at = offset if offset is not None else 0
+        source = r["source"]
+        functions.append(
+            [r["name"], at, size, _fn_fuzzy_percent(state, score), source or None, lines.of(source, r["name"]) or None]
+        )
+        unit_functions.append(UnitFunction(r["name"], address, size, r["unit"], state, score, source))
         code[state] += size
         count[state] += 1
-    units = read_units(project.version_dir(version.name))
-    data_total = sum(r.size for r in program.regions if not r.code and not r.nobits)
-    code_total = sum(r.size for r in program.code_regions())
-    data_done = sum(b - a for a, b in data_exact)
-    exact_spans = []
-    fuzzy_spans = []
-    for _name, offset, size, state, _score, _source in functions:
-        if state == "exact":
+        if offset is not None and state == "exact":
             exact_spans.append((offset, offset + size))
-        elif state == "fuzzy":
+        elif offset is not None and state == "fuzzy":
             fuzzy_spans.append((offset, offset + size))
     for a, b in data_exact:
         offset = program.offset_of(a)
         if offset is not None:
             exact_spans.append((offset, offset + b - a))
-    entry = {
+    code_spans = merge([(r.offset, r.offset + r.size) for r in program.code_regions()], head)
+    data_spans = merge([(r.offset, r.offset + r.size) for r in program.regions if not r.code and not r.nobits], head)
+    code_total = sum(b - a for a, b in code_spans)
+    data_total = sum(b - a for a, b in data_spans)
+    data_done = sum(b - a for a, b in data_exact)
+    units = read_units(project.version_dir(version.name))
+    cart: dict[str, Any] = {
+        "id": str(header.get("game_id", version.name)),
         "version": version.name,
-        "plugin": plugin.name,
+        **({"kind": plugin.report_kind} if plugin.report_kind else {}),
+        "rom_size": len(program.data),
+        "code": _bucket(code["exact"], code["fuzzy"], code_total),
+        "data": _bucket(data_done, 0, data_total),
+        "functions": _bucket(count["exact"], count["fuzzy"], len(rows)),
+        "blobs": {"decoded": 0, "total": max(0, len(program.data) - head - code_total - data_total)},
+        "header": header,
         "image": plugin.image_name(version, program),
-        "size": len(program.data),
         "hash": {
             "algorithm": plugin.hash_algorithm,
             "expected": verdict.get("expected", version.hash),
             "built": verdict.get("built", ""),
             "match": bool(verdict.get("match", False)),
         },
-        "functions": {**count, "total": len(rows)},
-        "code": {**code, "total": code_total},
-        "data": {"exact": data_done, "total": data_total},
         "units": {"total": len(units), "unmapped": sum(1 for u in units if u.path.startswith("unmapped/"))},
     }
     code_unit_paths = [u.path for u in units if u.kind == "code"]
-    return Measured(entry, functions, {"exact": exact_spans, "fuzzy": fuzzy_spans}, unit_functions, code_unit_paths)
+    return Measured(
+        cart, functions, {"exact": exact_spans, "fuzzy": fuzzy_spans}, data_spans, unit_functions, code_unit_paths
+    )
 
 
 def _pct(part: int, total: int) -> float:
@@ -163,11 +220,7 @@ def _measures_dict(
 
 
 def build_objdiff_report(
-    unit_paths: list[str],
-    unit_functions: list[UnitFunction],
-    *,
-    total_data: int = 0,
-    matched_data: int = 0,
+    unit_paths: list[str], unit_functions: list[UnitFunction], *, total_data: int = 0, matched_data: int = 0
 ) -> dict[str, Any]:
     """Build an objdiff report.proto v2 JSON document from measured per-unit functions."""
     by_unit: dict[str, list[UnitFunction]] = {}
@@ -233,11 +286,7 @@ def build_objdiff_report(
                 "name": path,
                 "measures": u_measures,
                 "functions": items,
-                "metadata": {
-                    "complete": complete,
-                    "source_path": source_path,
-                    "progress_categories": [cat_id],
-                },
+                "metadata": {"complete": complete, "source_path": source_path, "progress_categories": [cat_id]},
             }
         )
 
@@ -305,22 +354,14 @@ def build_objdiff_report(
         total_units=len(report_units),
         complete_units=tot_complete_units,
     )
-    return {
-        "version": 2,
-        "measures": measures,
-        "units": report_units,
-        "categories": categories,
-    }
+    return {"version": 2, "measures": measures, "units": report_units, "categories": categories}
 
 
 def objdiff_report(measured: Measured) -> dict[str, Any]:
     """Convert one Measured version into an objdiff v2 report dictionary."""
-    data = measured.entry.get("data", {})
+    data = measured.cart["data"]
     return build_objdiff_report(
-        measured.unit_paths,
-        measured.unit_functions,
-        total_data=int(data.get("total", 0)),
-        matched_data=int(data.get("exact", 0)),
+        measured.unit_paths, measured.unit_functions, total_data=int(data["total"]), matched_data=int(data["exact"])
     )
 
 
@@ -359,21 +400,21 @@ def svg(size: int, spans: dict[str, list[tuple[int, int]]]) -> str:
     return "\n".join(out) + "\n"
 
 
-def readme_block(project: Project, plugin: Plugin, entries: list[dict[str, Any]]) -> str:
+def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
     def done(e: dict[str, Any]) -> int:
         return int(e["code"]["exact"]) + int(e["data"]["exact"])
 
     def whole(e: dict[str, Any]) -> int:
         return int(e["code"]["total"]) + int(e["data"]["total"])
 
-    labels = ["all", *(e["version"] for e in entries)]
+    labels = ["all", *(e["version"] for e in carts)]
     width = max(len(x) for x in labels) + 2
-    top = [row("all", width, sum(done(e) for e in entries), sum(whole(e) for e in entries), "bytes exact")]
-    top += [row(e["version"], width, done(e), whole(e), "bytes exact") for e in entries]
+    top = [row("all", width, sum(done(e) for e in carts), sum(whole(e) for e in carts), "bytes exact")]
+    top += [row(e["version"], width, done(e), whole(e), "bytes exact") for e in carts]
     block = [START, "<pre>" + "<br>".join(f"<code>{t}</code>" for t in top) + "</pre>"]
-    for e in entries:
+    for e in carts:
         f = e["functions"]
-        lines = [row(state, 11, int(f[state]), int(f["total"]), "functions") for state in STATES]
+        lines = [row(state, 11, n, int(f["total"]), "functions") for state, n in _states(f)]
         lines.append(row("code", 11, int(e["code"]["exact"]), int(e["code"]["total"]), "bytes exact"))
         lines.append(row("data", 11, int(e["data"]["exact"]), int(e["data"]["total"]), "bytes exact"))
         algorithm = str(e["hash"]["algorithm"]).upper().replace("SHA", "SHA-")
@@ -389,6 +430,11 @@ def readme_block(project: Project, plugin: Plugin, entries: list[dict[str, Any]]
     return "\n".join(block)
 
 
+def _states(functions: dict[str, int]) -> list[tuple[str, int]]:
+    exact, fuzzy = int(functions["exact"]), int(functions["fuzzy"])
+    return [("exact", exact), ("fuzzy", fuzzy), ("unmatched", int(functions["total"]) - exact - fuzzy)]
+
+
 def update_readme(path: Path, block: str) -> bool:
     if not path.is_file():
         return False
@@ -402,31 +448,32 @@ def update_readme(path: Path, block: str) -> bool:
 
 
 def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) -> list[str]:
-    entries = [m.entry for m in measured]
-    progress = {"schema": 3, "project": project.name, "plugin": plugin.name, "versions": entries}
+    carts = [m.cart for m in measured]
+    progress = {"schema": 2, "project": project.name, "plugin": plugin.name, "carts": carts}
     (project.root / "progress.json").write_text(json.dumps(progress, sort_keys=True, indent=1) + "\n", encoding="utf-8")
     docs = project.root / "docs"
     docs.mkdir(exist_ok=True)
     lines = []
     for m in measured:
-        version = m.entry["version"]
+        version = m.cart["version"]
+        size = int(m.cart["rom_size"])
+        head = int(m.cart["header"]["bytes"])
         doc = {
             "schema": 1,
             "version": version,
-            "size": m.entry["size"],
-            "functions": [list(f) for f in m.functions],
-            "spans": {k: sorted(v) for k, v in m.spans.items()},
+            "rom_size": size,
+            "fns": m.functions,
+            "blobs": [],
+            "spans": {"data": [list(s) for s in m.data_spans], "platform": [[0, head]] if head else []},
         }
         (docs / f"map-{version}.json").write_text(json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")
-        (docs / f"report-{version}.json").write_text(
-            json.dumps(objdiff_report(m), indent=2) + "\n", encoding="utf-8"
-        )
-        (docs / f"overview-{version}.svg").write_text(svg(int(m.entry["size"]), m.spans), encoding="utf-8")
-        f = m.entry["functions"]
+        (docs / f"report-{version}.json").write_text(json.dumps(objdiff_report(m), indent=2) + "\n", encoding="utf-8")
+        (docs / f"overview-{version}.svg").write_text(svg(size, m.spans), encoding="utf-8")
+        states = ", ".join(f"{state} {n}" for state, n in _states(m.cart["functions"]))
         lines.append(
-            f"report {version}: functions exact {f['exact']}, fuzzy {f['fuzzy']}, unmatched {f['unmatched']} "
-            f"of {f['total']}; hash {'matches' if m.entry['hash']['match'] else 'differs'}"
+            f"report {version}: functions {states} of {m.cart['functions']['total']}; "
+            f"hash {'matches' if m.cart['hash']['match'] else 'differs'}"
         )
-    if project.readme is not None and update_readme(project.readme, readme_block(project, plugin, entries)):
+    if project.readme is not None and update_readme(project.readme, readme_block(project, plugin, carts)):
         lines.append(f"report: progress block written into {project.readme.name}")
     return lines

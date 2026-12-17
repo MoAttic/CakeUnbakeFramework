@@ -5,15 +5,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from cakeunbake import host
 from cakeunbake.phase1.build import BuildResult, build_version
 from cakeunbake.phase1.load import load_program
 from cakeunbake.phase1.mapping import map_version
-from cakeunbake.phase1.model import read_symbols, read_units
+from cakeunbake.phase1.model import MEASURED_COLUMNS, read_symbols, read_table, read_units
 from cakeunbake.phase1.report import measure, write_reports
 from cakeunbake.phase1.split import split_version
 from cakeunbake.phase1.verify import Verdict, verify_version
 from cakeunbake.plugin import Plugin
-from cakeunbake.project import Project
+from cakeunbake.project import Project, ProjectError
 
 
 @dataclass(frozen=True)
@@ -68,8 +69,36 @@ def run_report(project: Project, plugin: Plugin) -> list[str]:
     return write_reports(project, plugin, measured)
 
 
+def prove_by_command(project: Project, plugin: Plugin) -> list[Proof]:
+    """Run the tree's own rebuild (`[proof] command`) from its root, then read each version's image and judged
+    functions where the framework's own build writes them: `build/<v>/<image>` and `build/<v>/functions.tsv`.
+    Both are removed first, so a file an earlier run left behind never stands as this run's proof."""
+    outputs = [
+        (v, project.build / v.name / plugin.image_name(v, load_program(plugin, v)), project.build / v.name)
+        for v in project.versions
+    ]
+    for _v, image, folder in outputs:
+        image.unlink(missing_ok=True)
+        (folder / "functions.tsv").unlink(missing_ok=True)
+    host.run(project.proof, project.runner, cwd=project.root)
+    out = []
+    for v, image, folder in outputs:
+        table = folder / "functions.tsv"
+        for path in (image, table):
+            if not path.is_file():
+                raise ProjectError(f"{path} is not there after {' '.join(project.proof)}: the proof command writes it")
+        digest = plugin.digest(image.read_bytes())
+        rows = read_table(table, MEASURED_COLUMNS)[1]
+        exact = frozenset(int(r["address"], 16) for r in rows if r["state"] == "exact")
+        out.append(Proof(v.name, digest, digest == v.hash, exact))
+    return out
+
+
 def prove(project: Project, plugin: Plugin) -> list[Proof]:
-    """Split, build and verify every version, and read what the rebuild proves."""
+    """Rebuild every version and read what the rebuild proves: through `[proof] command` when the tree names its
+    own build, else by the framework's split, build and verify."""
+    if project.proof:
+        return prove_by_command(project, plugin)
     run_split(project, plugin)
     builds = run_build(project, plugin)
     verdicts = run_verify(project, plugin)

@@ -3,7 +3,7 @@
 - Phase 0 hints: every version has a dig with table one and table two.
 - Phase 1 map: every version has a map, no code is unmapped, and every function has source (exact or fuzzy).
 - Phase 2 recipe: no recipe step is pending and no `func_` or `D_` placeholder name is left in the maps.
-- Phase 3 guard: the lint finds no error.
+- Phase 3 guard: the lint finds nothing, an error or a finding a rule budget holds.
 - Phase 4 proof: every version rebuilds to its hash of record with every function exact.
 
 A phase is done only when the phases before it are done.
@@ -15,9 +15,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from cakeunbake import tsv
 from cakeunbake.guard.lint import lint
-from cakeunbake.phase1.model import read_symbols, read_units
+from cakeunbake.phase1.model import MEASURED_COLUMNS, read_symbols, read_table, read_units
 from cakeunbake.pipeline import dig_dir
 from cakeunbake.plugin import Plugin
 from cakeunbake.project import Project
@@ -38,7 +37,7 @@ class PhaseState:
 
 
 def _functions(project: Project, version: str) -> list[dict[str, str]]:
-    return tsv.read(project.build / version / "functions.tsv")
+    return read_table(project.build / version / "functions.tsv", MEASURED_COLUMNS)[1]
 
 
 def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseState]:
@@ -83,7 +82,15 @@ def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseS
     )
 
     report = lint(project, plugin)
-    out.append(PhaseState(3, "guard", not report.errors, f"{len(report.errors)} lint errors in {report.files} files"))
+    budgeted = len(report.findings) - len(report.errors)
+    out.append(
+        PhaseState(
+            3,
+            "guard",
+            not report.findings,
+            f"{len(report.errors)} lint errors and {budgeted} findings under budget in {report.files} files",
+        )
+    )
 
     matched = exact = 0
     for v in versions:

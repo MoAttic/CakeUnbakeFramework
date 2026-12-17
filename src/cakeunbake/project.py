@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 FILE_NAME = "cakeunbake.toml"
+VERSION_KEYS = ("name", "dump", "hash", "program", "segment")
 
 
 class ProjectError(ValueError):
@@ -36,6 +37,14 @@ class Version:
     hash: str = ""
     program: str = ""
     segments: tuple[Segment, ...] = ()
+    facts: tuple[tuple[str, str], ...] = ()
+
+    def fact(self, key: str) -> str:
+        """A text fact of the version from its `[[version]]` table, such as its country or release."""
+        found = dict(self.facts).get(key)
+        if found is None:
+            raise ProjectError(f"version {self.name}: {key} is required; set {key} in its [[version]] table")
+        return found
 
 
 @dataclass(frozen=True)
@@ -76,6 +85,8 @@ class Project:
     runner: tuple[str, ...] = ()
     readme: Path | None = None
     map_version: str = ""
+    title: str = ""
+    proof: tuple[str, ...] = ()
 
     def version(self, name: str | None) -> list[Version]:
         if not name:
@@ -153,6 +164,9 @@ def load(root: Path) -> Project:
                 hash=str(raw.get("hash", "")).lower(),
                 program=str(raw.get("program", "")),
                 segments=segments,
+                facts=tuple(
+                    (str(k), str(v)) for k, v in raw.items() if k not in VERSION_KEYS and isinstance(v, str | int)
+                ),
             )
         )
     if not versions:
@@ -189,4 +203,6 @@ def load(root: Path) -> Project:
         runner=tuple(shlex.split(env_runner)) if env_runner else _strings(host.get("runner"), "host.runner"),
         readme=(root / str(report["readme"])) if "readme" in report else root / "README.md",
         map_version=str(report.get("map_version", versions[0].name)),
+        title=str(head.get("title", head.get("name", root.name))),
+        proof=_strings(data.get("proof", {}).get("command"), "proof.command"),
     )

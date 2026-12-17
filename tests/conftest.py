@@ -193,6 +193,8 @@ def ps2_tree(tmp_path: Path) -> Tree:
         'name = "us"',
         'dump = "roms/disc.iso"',
         f'hash = "{digest}"',
+        'country = "North America"',
+        'release = "1.00"',
     ]
     (root / "cakeunbake.toml").write_text("\n".join(lines) + "\n")
     (root / "README.md").write_text(README)

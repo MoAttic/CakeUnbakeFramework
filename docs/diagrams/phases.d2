@@ -1,0 +1,36 @@
+direction: down
+
+phase0: "Phase 0: Dig and Evidence\nHeaders, strings, symbols, scheme hints\nGate: every release binary dug" {
+  shape: rectangle
+}
+
+phase1: "Phase 1: Map and 100% Compilable Baseline\nAll units mapped, 0 unmapped bytes\nGate: 100% functions + 100% code bytes in C (fuzzy or exact)\nRatchet active: zero new smells + zero rejiggle organic headers" {
+  shape: rectangle
+}
+
+recomp_gate: "PORT GATE 1: Recomp Unlocked\nStatic Recomp starts ONLY after Phase 1 hits 100% fuzzy or exact\n(Playable native binary + console hardware shim)" {
+  shape: diamond
+}
+
+phase2: "Phase 2: Source Recreation (Original Source Fidelity)\n0 code_800* / data_800* files, 0 func_ / D_ / unk names\n0 spXX / temp_ / arg0 decompiler vars, 0 raw pointer offsets\n0 unit externs, 0 local pad structs, 0 ->pad accesses\nCanonical 1:1 owning headers and single home include/ structs" {
+  shape: rectangle
+}
+
+phase3: "Phase 3: 100% Byte Exact Proof and Zero Cheats\n100% exact functions (0 fuzzy, 0 asm stand ins, 0 asm normalizers)\n100% data matched + 100% asset blobs decoded\nReal linker script rebuild matching hash with zero lint budgets" {
+  shape: rectangle
+}
+
+port_gate: "PORT GATE 2: Exact Native Port Cutover\nReplace fuzzy or recomp code with recreated exact C source" {
+  shape: diamond
+}
+
+phase4: "Phase 4: Shim Removal and Full Modern Overhaul\nRemove console hardware shim completely\nModern cross platform engine (Desktop, Android, WebAssembly)\nVendor neutral git docs/ + D2 mirrored one way to GitHub Wiki" {
+  shape: rectangle
+}
+
+phase0 -> phase1: "hints and scheme"
+phase1 -> recomp_gate: "100% functions + 100% code (fuzzy or exact)"
+recomp_gate -> phase2: "decomp continues in parallel with Recomp"
+phase2 -> phase3: "clean source recreation passes zero budget lint"
+phase3 -> port_gate: "100% exact code, data, and blobs"
+port_gate -> phase4: "cut over to exact native source and remove shim"

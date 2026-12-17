@@ -1,0 +1,47 @@
+name: Wiki Mirror
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/wiki-sync.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: wiki-mirror
+  cancel-in-progress: true
+
+jobs:
+  mirror:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Mirror docs one way to GitHub Wiki
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          wiki_url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git"
+          rm -rf /tmp/wiki-mirror
+          if ! git clone --depth 1 "$wiki_url" /tmp/wiki-mirror 2>/dev/null; then
+            echo "GitHub Wiki is not initialized yet; initialize once in the GitHub Wiki tab to activate mirroring."
+            exit 0
+          fi
+          find /tmp/wiki-mirror -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -R docs/. /tmp/wiki-mirror/
+          cd /tmp/wiki-mirror
+          git config user.name "mo"
+          git config user.email "me@itsmo.me"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki already matches docs/."
+            exit 0
+          fi
+          git commit -m "docs(wiki): mirror docs from main (${GITHUB_SHA::12})"
+          git push origin HEAD

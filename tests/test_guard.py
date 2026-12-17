@@ -1,14 +1,24 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
 from pathlib import Path
 
-from conftest import Tree
+import pytest
+from conftest import Tree, seed_build
 
-from cakeunbake.guard.cheats import asm_hits, c_hits, taints
+from cakeunbake.cli import main
+from cakeunbake.guard.cheats import asm_hits, c_hits, pad_access_hits, pad_struct_hits, raw_file_name, taints, temp_hits
 from cakeunbake.guard.lint import lint, matches_case
+from cakeunbake.guard.phase import PhaseState, blockers, gate_lines, phases
+from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.guard.source import definitions, strip
+from cakeunbake.phase1.model import Symbol, Unit, write_symbols, write_units
+from cakeunbake.pipeline import dig_dir
 from cakeunbake.plugins.n64 import plugin as n64
-from cakeunbake.project import load
+from cakeunbake.project import ProjectError, load
+from cakeunbake.recipe.steps import Step, append
 
 
 def rules(text: str) -> list[str]:
@@ -73,9 +83,12 @@ def test_case_rules() -> None:
     assert matches_case("anything", "any")
 
 
-def write(root: Path, rel: str, text: str) -> Path:
+def write(root: Path, rel: str, text: str, owned: bool = True) -> Path:
+    """Write a file. A C or C++ unit gets its owning include on the last line unless `owned` is False."""
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
+    if owned and path.suffix in (".c", ".cpp"):
+        text += f'#include "{path.stem}.h"\n'
     path.write_text(text)
     return path
 
@@ -124,3 +137,521 @@ def test_placeholder_budget_ratchets(n64_tree: Tree) -> None:
         handle.write("\n[guard.budget]\nfunc_ = 1\n")
     report = lint(load(root), n64)
     assert [f.rule for f in report.errors] == ["placeholder.func_"]
+
+
+# The new naming and style rules.
+
+
+def test_raw_file_names_are_refused() -> None:
+    for name in ("code_80012345", "data_800ABC00", "sub_0040", "SUB_8001", "code_800"):
+        assert raw_file_name(name), name
+    for name in ("player", "code_gen", "data_table", "subtitle", "submenu_ctl", "enemy_sub"):
+        assert not raw_file_name(name), name
+
+
+def test_decompiler_temps_are_found() -> None:
+    text = "void F(s32 arg0) {\n    s32 sp1C; s32 temp_a0; s32 var_s0; s32 phi_v1; s32 spAC0;\n}\n"
+    assert [h.text for h in temp_hits(text)] == ["arg0", "sp1C", "temp_a0", "var_s0", "phi_v1", "spAC0"]
+    assert [h.line for h in temp_hits(text)] == [1, 2, 2, 2, 2, 2]
+    clean = "void F(s32 count) { s32 spec = 1; s32 sp = 2; s32 spade; s32 args; s32 variable; s32 tempo; }\n"
+    assert temp_hits(clean) == []
+    assert temp_hits('void F(void) { puts("var_s0 temp_a0"); /* arg0 */ }\n') == []
+
+
+def test_local_pad_structs_are_found() -> None:
+    stub = "typedef struct {\n    s32 hp;\n    u8 pad04[0x1C];\n} Actor;\n"
+    assert [(h.rule, h.line) for h in pad_struct_hits(stub)] == [("style.local-pad-struct", 1)]
+    assert len(pad_struct_hits("struct Foo { u8 gap_08[4]; };\nunion U { u8 unk10[8]; s32 x; };\n")) == 2
+    nested = "struct A {\n  struct { s32 a; s8 pad[2]; } inner;\n};\n"
+    assert len(pad_struct_hits(nested)) == 2
+    assert pad_struct_hits("struct Foo { s32 hp; s32 padding; u8 bytes[4]; };\n") == []
+    assert pad_struct_hits('char *s = "struct { u8 pad[4]; }";\n') == []
+
+
+def test_lint_reports_the_new_rules_per_file_kind(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "src/game/code_80012345.c", "void Fine(void) { }\n")
+    write(root, "src/game/data_800AB000.s", "nop\n")
+    write(root, "src/game/sub_0040.c", "void Fine2(void) { }\n")
+    write(root, "src/game/tick.c", "void Tick(s32 arg0) { s32 temp_a0 = arg0; }\n")
+    write(root, "src/game/stub.cpp", "struct S { char pad0[4]; };\nvoid Stub(void) { }\n")
+    write(root, "include/game/stub.h", "struct H { char pad0[4]; };\n")
+    report = lint(load(root), n64)
+    found = [(f.path, f.rule) for f in report.findings]
+    for raw in ("code_80012345.c", "data_800AB000.s", "sub_0040.c"):
+        assert (f"src/game/{raw}", "naming.raw-file") in found
+        assert (f"src/game/{raw}", "naming.file") not in found
+    assert found.count(("src/game/tick.c", "style.decompiler-temp")) == 3
+    assert ("src/game/stub.cpp", "style.local-pad-struct") in found
+    assert ("include/game/stub.h", "style.local-pad-struct") not in found
+
+
+def test_the_new_rules_take_a_budget(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "src/game/tick.c", "void Tick(void) { s32 var_s0; }\n")
+    write(root, "src/game/sub_0040.c", "void Other(void) { }\n")
+    with open(root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"style.decompiler-temp" = 1\n"naming.raw-file" = 0\n')
+    report = lint(load(root), n64)
+    assert [(f.rule, f.error) for f in report.findings if f.rule.startswith("style.")] == [
+        ("style.decompiler-temp", False)
+    ]
+    assert [f.rule for f in report.errors] == ["budget.naming.raw-file", "naming.raw-file"]
+
+
+# Phases.
+
+CLEAN_C = "void PlayerUpdate(void) {\n}\n\nvoid EnemyThink(void) {\n}\n"
+
+
+def build_tree(
+    tree: Tree,
+    states: tuple[str, str] = ("exact", "exact"),
+    sizes: tuple[int, int] = (0x30, 0x20),
+    unit: str = "game/player.c",
+    names: tuple[str, str] = ("PlayerUpdate", "EnemyThink"),
+    verified: bool = True,
+    source: str | None = CLEAN_C,
+    dug: bool = True,
+    extra_units: tuple[Unit, ...] = (),
+) -> None:
+    root = tree.root
+    folder = root / "versions" / "us"
+    folder.mkdir(parents=True, exist_ok=True)
+    start = 0x80000400
+    write_units(
+        folder,
+        [
+            Unit(unit, "main", start, start + 0x50, "code"),
+            Unit("data/rodata.s", "rodata", 0x80000450, 0x80000460, "data"),
+            *extra_units,
+        ],
+    )
+    write_symbols(
+        folder,
+        [Symbol(names[0], start, sizes[0], "func", unit), Symbol(names[1], start + sizes[0], sizes[1], "func", unit)],
+    )
+    rows = [
+        (names[0], start, sizes[0], unit, states[0], 1.0, "src/game/player.c"),
+        (names[1], start + sizes[0], sizes[1], unit, states[1], 1.0, "src/game/player.c"),
+    ]
+    seed_build(tree, "us.z64", b"x", rows, [])
+    (root / "build" / "us" / "verify.json").write_text(json.dumps({"match": verified}))
+    if dug:
+        table = dig_dir(load(root), "us") / "table2-files.tsv"
+        table.parent.mkdir(parents=True, exist_ok=True)
+        table.write_text("path\n")
+    if source is not None:
+        write(root, "src/game/player.c", source)
+
+
+def states_of(tree: Tree) -> dict[int, PhaseState]:
+    return {s.number: s for s in phases(load(tree.root), n64, [])}
+
+
+def run_cli(tree: Tree, *argv: str) -> int:
+    return main(["--project", str(tree.root), *argv])
+
+
+def run_cli_at(root: Path, *argv: str) -> int:
+    return main(["--project", str(root), *argv])
+
+
+def test_a_finished_tree_opens_every_phase_and_both_gates(n64_tree: Tree) -> None:
+    build_tree(n64_tree)
+    got = states_of(n64_tree)
+    assert [s.done for s in got.values()] == [True] * 5
+    assert "100.00% of 2 functions and 100.00% of 80 code bytes compile as fuzzy or exact C" in got[1].detail
+    assert got[4].detail == "Recomp unlocked yes, Exact Native Port unlocked yes"
+    states = list(got.values())
+    assert blockers(states, "recomp") == [] and blockers(states, "native") == []
+    assert gate_lines(states, "recomp") == ["Recomp: unlocked"]
+    assert run_cli(n64_tree, "phase", "--unlock", "native") == 0
+    assert run_cli(n64_tree, "phase", "--require", "4") == 0
+
+
+def test_phase_zero_needs_a_dig(n64_tree: Tree) -> None:
+    build_tree(n64_tree, dug=False)
+    got = states_of(n64_tree)
+    assert not got[0].done and "0 of 1 versions dug" in got[0].detail
+    assert not got[1].done and got[1].detail.startswith("1 of 1 versions mapped")
+    assert "Recomp unlocked no" in got[4].detail
+
+
+def test_partial_code_keeps_recomp_shut(n64_tree: Tree, capsys: pytest.CaptureFixture[str]) -> None:
+    # every listed function compiles, yet the code unit holds 0x50 bytes and the functions cover 0x40
+    build_tree(n64_tree, sizes=(0x30, 0x10), states=("fuzzy", "exact"))
+    got = states_of(n64_tree)
+    assert "100.00% of 2 functions and 80.00% of 80 code bytes" in got[1].detail
+    assert not got[1].done
+    assert got[4].detail == "Recomp unlocked no, Exact Native Port unlocked no"
+    capsys.readouterr()
+    assert run_cli(n64_tree, "phase", "--unlock", "recomp") == 1
+    out = capsys.readouterr().out
+    assert "Recomp: refused, the code is partial or unproven" in out and "phase 1 map: open" in out
+
+
+def test_an_uncompiled_function_keeps_recomp_shut(n64_tree: Tree) -> None:
+    build_tree(n64_tree, states=("exact", "unmatched"))
+    got = states_of(n64_tree)
+    assert "50.00% of 2 functions and 60.00% of 80 code bytes" in got[1].detail
+    assert not got[1].done
+
+
+def test_an_unmapped_unit_keeps_recomp_shut(n64_tree: Tree) -> None:
+    build_tree(n64_tree, extra_units=(Unit("unmapped/main_80000450.s", "main", 0x80000460, 0x80000470, "code"),))
+    got = states_of(n64_tree)
+    assert "1 unmapped units" in got[1].detail and not got[1].done
+
+
+def test_fuzzy_code_opens_recomp_but_not_the_native_port(n64_tree: Tree) -> None:
+    build_tree(n64_tree, states=("fuzzy", "exact"), verified=False)
+    got = states_of(n64_tree)
+    assert got[1].done and got[2].done
+    assert not got[3].done
+    assert "50.00% of 2 functions exact" in got[3].detail
+    assert got[4].detail == "Recomp unlocked yes, Exact Native Port unlocked no"
+    states = list(got.values())
+    assert blockers(states, "recomp") == []
+    assert [b.split(":")[0] for b in blockers(states, "native")] == ["phase 3 proof"]
+
+
+def test_a_hash_mismatch_keeps_proof_open(n64_tree: Tree) -> None:
+    build_tree(n64_tree, verified=False)
+    got = states_of(n64_tree)
+    assert got[2].done and not got[3].done and "0 of 1 versions match their hash" in got[3].detail
+
+
+OFFENDERS = {
+    "raw filenames": ("src/game/sub_0040.c", "void Extra(void) { }\n"),
+    "placeholders": ("src/game/extra.c", "void Extra(void) { func_80001234(); }\n"),
+    "decompiler temps": ("src/game/extra.c", "void Extra(void) { s32 temp_a0; }\n"),
+    "raw pointer offsets": ("src/game/extra.c", "void Extra(Actor *a) { x = *(s32 *)((u8 *)a + 0x10); }\n"),
+    "local pad structs": ("src/game/extra.c", "struct Local { u8 pad04[4]; };\n"),
+    "unit externs": ("src/game/extra.c", "extern int gScore;\n"),
+    "pad accesses": ("src/game/extra.c", "void Extra(Actor *a) { a->pad04[0] = 1; }\n"),
+}
+
+
+@pytest.mark.parametrize("label", sorted(OFFENDERS))
+def test_each_recreation_offender_alone_keeps_phase_two_open(n64_tree: Tree, label: str) -> None:
+    build_tree(n64_tree)
+    rel, text = OFFENDERS[label]
+    write(n64_tree.root, rel, text)
+    got = states_of(n64_tree)
+    assert got[1].done and not got[2].done and not got[3].done and not got[4].done
+    assert f"1 {label}" in got[2].detail
+    assert got[4].detail == "Recomp unlocked yes, Exact Native Port unlocked no"
+
+
+def test_a_missing_owner_include_and_a_duplicate_type_keep_phase_two_open(n64_tree: Tree) -> None:
+    build_tree(n64_tree)
+    write(n64_tree.root, "src/game/extra.c", "void Extra(void) {\n}\n", owned=False)
+    got = states_of(n64_tree)
+    assert not got[2].done and "1 missing owner includes" in got[2].detail
+    build_tree(n64_tree)
+    write(n64_tree.root, "include/game/a.h", "typedef struct { s32 x; } Vec;\n")
+    write(n64_tree.root, "include/game/b.h", "typedef struct { s32 x; } Vec;\n")
+    got = states_of(n64_tree)
+    assert not got[2].done and "1 duplicate types" in got[2].detail
+
+
+def test_a_budgeted_finding_still_keeps_phase_two_open(n64_tree: Tree) -> None:
+    build_tree(n64_tree)
+    write(n64_tree.root, "src/game/extra.c", "void Extra(void) { s32 var_s0; }\n")
+    with open(n64_tree.root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"style.decompiler-temp" = 5\n')
+    got = states_of(n64_tree)
+    assert not got[2].done and "0 lint errors and 1 findings under budget" in got[2].detail
+
+
+def test_a_placeholder_symbol_keeps_phase_two_open(n64_tree: Tree) -> None:
+    build_tree(n64_tree, names=("func_80000400", "EnemyThink"))
+    got = states_of(n64_tree)
+    assert not got[2].done and "1 placeholders" in got[2].detail
+
+
+def test_a_pending_recipe_step_keeps_phase_two_open(n64_tree: Tree) -> None:
+    build_tree(n64_tree)
+    recipe = n64_tree.root / "recipes" / "main.toml"
+    append(recipe, Step("move", {"from": "game/player.c", "to": "game/hero.c"}))
+    pending = phases(load(n64_tree.root), n64, [recipe])
+    assert not pending[2].done and "1 steps pending" in pending[2].detail
+
+
+def test_an_empty_source_tree_is_not_recreated(n64_tree: Tree) -> None:
+    build_tree(n64_tree, source=None)
+    got = states_of(n64_tree)
+    assert not got[2].done and got[2].detail.startswith("0 source files")
+
+
+def test_a_cheat_blocks_proof_even_under_budget(n64_tree: Tree) -> None:
+    build_tree(n64_tree)
+    write(n64_tree.root, "src/game/extra.c", 'void Extra(void) { __asm__("nop"); }\n')
+    with open(n64_tree.root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"cheat.inline-asm" = 3\n')
+    got = states_of(n64_tree)
+    assert not got[2].done and not got[3].done and "1 cheats" in got[3].detail
+    assert "0 lint errors and 1 findings under budget" in got[2].detail
+
+
+def test_a_raw_filename_in_the_map_keeps_phase_two_open(n64_tree: Tree) -> None:
+    build_tree(n64_tree, unit="code_80000400.c")
+    got = states_of(n64_tree)
+    assert got[1].done and not got[2].done and "1 raw filenames" in got[2].detail
+
+
+# The touched function ratchet.
+
+
+def git(root: Path, *args: str) -> str:
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.test",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.test",
+    }
+    done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, check=True, env=env)
+    return done.stdout
+
+
+def commit_all(root: Path) -> None:
+    if not (root / ".git").exists():
+        git(root, "init", "-q")
+    git(root, "add", "-A")
+    git(root, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "base")
+
+
+LEGACY_C = (
+    "void Old(s32 arg0) {\n    s32 temp_a0 = arg0;\n    s32 var_s0 = temp_a0;\n}\n\n"
+    "void Calm(void) {\n    int a = 1;\n}\n\n"
+    "void Third(void) {\n}\n"
+)
+
+
+def legacy_tree(tree: Tree) -> Path:
+    root = tree.root
+    write(root, "src/game/legacy.c", LEGACY_C)
+    with open(root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"style.decompiler-temp" = 99\n"cheat.inline-asm" = 99\n')
+    (root / ".gitignore").write_text("build/\n.tmp/\n")
+    commit_all(root)
+    return root
+
+
+def ratchet_of(root: Path, ref: str = "HEAD") -> list[str]:
+    return [f.text() for f in ratchet(load(root), n64, ref)]
+
+
+def test_the_ratchet_ignores_legacy_smells_it_does_not_grow(n64_tree: Tree) -> None:
+    root = legacy_tree(n64_tree)
+    assert ratchet_of(root) == []
+    write(root, "src/game/legacy.c", LEGACY_C.replace("int a = 1;", "int a = 2;"))
+    assert ratchet_of(root) == []
+    # touching the smelly function without adding one passes: the legacy ones were already there
+    write(root, "src/game/legacy.c", LEGACY_C.replace("var_s0 = temp_a0;", "var_s0 = temp_a0 + 1;"))
+    assert ratchet_of(root) == []
+    assert run_cli_at(root, "lint", "--diff", "HEAD") == 0
+
+
+def test_the_ratchet_fails_a_new_smell_in_a_touched_function_despite_the_budget(
+    n64_tree: Tree, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = legacy_tree(n64_tree)
+    write(root, "src/game/legacy.c", LEGACY_C.replace("int a = 1;", "int a = 1;\n    s32 var_v0;"))
+    out = ratchet_of(root)
+    assert len(out) == 1
+    assert out[0].startswith("src/game/legacy.c:8: ratchet.style.decompiler-temp: function Calm gains 1 new ")
+    capsys.readouterr()
+    assert run_cli_at(root, "lint", "--diff", "HEAD") == 1
+    text = capsys.readouterr().out
+    assert "0 errors, 6 under budget" in text
+    assert "ratchet: 1 touched function smells new since HEAD" in text
+    # the plain lint still passes on the budget, so only the ratchet fails
+    assert run_cli_at(root, "lint") == 0
+
+
+def test_the_ratchet_counts_a_second_smell_in_an_already_smelly_function(n64_tree: Tree) -> None:
+    root = legacy_tree(n64_tree)
+    write(root, "src/game/legacy.c", LEGACY_C.replace("s32 temp_a0 = arg0;", "s32 temp_a0 = arg0; s32 temp_a1;"))
+    out = ratchet_of(root)
+    assert len(out) == 1 and "function Old gains 1 new style.decompiler-temp (was 5, now 6)" in out[0]
+
+
+def test_the_ratchet_reads_a_new_cheat_and_a_new_placeholder(n64_tree: Tree) -> None:
+    root = legacy_tree(n64_tree)
+    body = 'void Third(void) {\n    __asm__("nop");\n    func_80001234();\n}'
+    write(root, "src/game/legacy.c", LEGACY_C.replace("void Third(void) {\n}", body))
+    found = sorted(o.split(": ")[1] for o in ratchet_of(root))
+    assert found == ["ratchet.cheat.inline-asm", "ratchet.placeholder.func_"]
+
+
+def test_the_ratchet_holds_a_new_function_and_a_new_file_to_zero(n64_tree: Tree) -> None:
+    root = legacy_tree(n64_tree)
+    write(root, "src/game/legacy.c", LEGACY_C + "\nvoid Fresh(void) {\n    s32 temp_a9;\n}\n")
+    write(root, "src/game/sub_0040.c", "void Clean(void) {\n}\n")
+    write(root, "src/game/untracked.c", "struct S { u8 pad04[4]; };\nvoid Clean2(void) {\n}\n")
+    out = ratchet_of(root)
+    rules = sorted((o.split(":")[0], o.split(": ")[1]) for o in out)
+    assert rules == [
+        ("src/game/legacy.c", "ratchet.style.decompiler-temp"),
+        ("src/game/sub_0040.c", "ratchet.naming.raw-file"),
+        ("src/game/untracked.c", "ratchet.style.local-pad-struct"),
+    ]
+    assert any("function Fresh" in o for o in out) and any("file gains" in o for o in out)
+
+
+def test_the_ratchet_reads_a_staged_new_file_against_an_older_ref(n64_tree: Tree) -> None:
+    root = legacy_tree(n64_tree)
+    base = git(root, "rev-parse", "HEAD").strip()
+    write(root, "src/game/more.c", "void More(void) {\n    s32 arg1;\n}\n")
+    git(root, "add", "src/game/more.c")
+    assert len(ratchet_of(root, base)) == 1
+    commit_all(root)
+    assert ratchet_of(root) == []
+    assert len(ratchet_of(root, base)) == 1
+
+
+def test_the_ratchet_refuses_an_unknown_ref_and_a_flag(n64_tree: Tree, capsys: pytest.CaptureFixture[str]) -> None:
+    root = legacy_tree(n64_tree)
+    with pytest.raises(ProjectError, match="no-such-ref is not a commit"):
+        ratchet_of(root, "no-such-ref")
+    with pytest.raises(ProjectError, match="--output is not a commit"):
+        ratchet_of(root, "--output")
+    assert run_cli_at(root, "lint", "--diff", "no-such-ref") == 1
+    assert "not a commit" in capsys.readouterr().err
+
+
+# Organic headers: pad access, owner include, duplicate types and complete private structs.
+
+
+def only(report_rules: list[str], rule: str) -> list[str]:
+    return [r for r in report_rules if r == rule]
+
+
+def test_pad_access_is_found_in_every_form() -> None:
+    text = (
+        "void F(Actor *a, Actor b) {\n"
+        "    a->pad = 1;\n"
+        "    x = b.pad_001C[2];\n"
+        "    p = &a->gap_08;\n"
+        "    y = a -> pad04;\n"
+        "    z = b.gap;\n"
+        "}\n"
+    )
+    assert [(h.line, h.text) for h in pad_access_hits(text)] == [
+        (2, "pad"),
+        (3, "pad_001C"),
+        (4, "gap_08"),
+        (5, "pad04"),
+        (6, "gap"),
+    ]
+    clean = (
+        'void F(Actor *a) { a->padding = 1; a->paddle = 2; a->gaps = 3; int pad = 1; puts("a->pad"); /* b.gap */ }\n'
+    )
+    assert pad_access_hits(clean) == []
+
+
+def test_pad_access_is_a_lint_rule_for_sources_and_headers_with_a_budget(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "src/game/tick.c", "void Tick(Actor *a) { a->pad04[0] = 1; }\n")
+    write(root, "include/game/mac.h", "#define PAD(a) ((a)->gap_08)\n")
+    found = [(f.path, f.rule) for f in lint(load(root), n64).findings if f.rule == "style.pad-access"]
+    assert found == [("include/game/mac.h", "style.pad-access"), ("src/game/tick.c", "style.pad-access")]
+    with open(root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"style.pad-access" = 2\n')
+    held = [f for f in lint(load(root), n64).findings if f.rule == "style.pad-access"]
+    assert len(held) == 2 and not any(f.error for f in held)
+
+
+def test_a_unit_that_defines_a_function_includes_its_owning_header(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "include/game/player.h", "void PlayerUpdate(void);\n")
+    write(root, "src/game/player.c", "void PlayerUpdate(void) {\n}\n", owned=False)
+    write(root, "src/game/enemy.c", "void EnemyThink(void) {\n}\n", owned=False)
+    write(root, "src/game/boss.c", '#include "game/boss.h"\nvoid BossThink(void) {\n}\n', owned=False)
+    write(root, "src/game/menu.c", "static void MenuDraw(void) {\n}\n", owned=False)
+    write(root, "src/game/main.c", "int main(void) {\n    return 0;\n}\n", owned=False)
+    write(root, "src/lib/sdk/pad.c", "void sdkPad(void) {\n}\n", owned=False)
+    found = {f.path: f.message for f in lint(load(root), n64).findings if f.rule == "header.owner-include"}
+    assert sorted(found) == ["src/game/enemy.c", "src/game/player.c"]
+    assert "include player.h" in found["src/game/player.c"]
+    assert "no owning header enemy.h exists" in found["src/game/enemy.c"]
+    write(root, "src/game/player.c", '#include "player.h"\nvoid PlayerUpdate(void) {\n}\n', owned=False)
+    after = [f.path for f in lint(load(root), n64).findings if f.rule == "header.owner-include"]
+    assert after == ["src/game/enemy.c"]
+
+
+def test_a_type_has_one_canonical_header(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "include/game/a.h", "typedef struct Actor {\n  s32 hp;\n} Actor;\ntypedef enum { Idle, Run } Mode;\n")
+    write(root, "include/game/b.h", "struct Actor {\n  s32 hp;\n};\ntypedef void (*Hook)(void);\n")
+    write(
+        root,
+        "include/game/c.h",
+        "typedef s32 Mode;\ntypedef void (*Hook)(void);\nstruct Actor;\ntypedef struct Actor Fwd;\n",
+    )
+    write(root, "include/game/d.h", "struct Actor;\nstruct Other;\n")
+    found = [(f.path, f.line, f.message.split(" ")[0]) for f in lint(load(root), n64).findings]
+    dupes = sorted(x for x in found if x[2] in ("Actor", "Mode", "Hook"))
+    assert [d for d in dupes if d[0] == "include/game/a.h"] == []
+    assert ("include/game/b.h", 1, "Actor") in dupes and ("include/game/b.h", 4, "Hook") not in dupes
+    assert ("include/game/c.h", 1, "Mode") in dupes and ("include/game/c.h", 2, "Hook") in dupes
+    assert ("include/game/c.h", 4, "Fwd") not in dupes
+    assert not any(f.path == "include/game/d.h" for f in lint(load(root), n64).findings)
+    rules = [f.rule for f in lint(load(root), n64).findings]
+    assert len(only(rules, "header.duplicate-type")) == 3
+
+
+def test_duplicate_types_take_a_budget_and_skip_the_sdk(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "include/game/a.h", "typedef struct { s32 x; } Vec;\n")
+    write(root, "include/game/b.h", "typedef struct { s32 x; } Vec;\n")
+    write(root, "include/lib/sdk/c.h", "typedef struct { s32 x; } Vec;\n")
+    with open(root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"header.duplicate-type" = 1\n')
+    found = [f for f in lint(load(root), n64).findings if f.rule == "header.duplicate-type"]
+    assert [(f.path, f.error) for f in found] == [("include/game/b.h", False)]
+
+
+def test_a_complete_private_struct_is_allowed_and_a_padded_stub_is_not(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "src/game/tick.c", "typedef struct {\n  s32 a;\n  f32 b;\n} Pair;\nstatic Pair gPair;\n")
+    write(root, "src/game/stub.c", "typedef struct {\n  s32 hp;\n  u8 pad_04[0x1C];\n} Partial;\n")
+    write(root, "src/game/gap.cpp", "struct Gap {\n  u8 gap_00[8];\n  s32 x;\n};\n")
+    found = sorted(f.path for f in lint(load(root), n64).findings if f.rule == "style.local-pad-struct")
+    assert found == ["src/game/gap.cpp", "src/game/stub.c"]
+
+
+def test_the_ratchet_holds_the_organic_header_rules(n64_tree: Tree) -> None:
+    root = legacy_tree(n64_tree)
+    write(root, "include/game/shape.h", "typedef struct { s32 x; } Shape;\n")
+    commit_all(root)
+    assert ratchet_of(root) == []
+    # a touched function reaches for a pad field
+    write(root, "src/game/legacy.c", LEGACY_C.replace("int a = 1;", "int a = a_.pad04[0];"))
+    # a new unit without its owning header, and a second home for a type
+    write(root, "src/game/fresh.c", "void Fresh(void) {\n}\n", owned=False)
+    write(root, "include/game/shape2.h", "typedef struct { s32 y; } Shape;\n")
+    found = sorted((o.split(":")[0], o.split(": ")[1]) for o in ratchet_of(root))
+    assert found == [
+        ("include/game/shape2.h", "ratchet.header.duplicate-type"),
+        ("src/game/fresh.c", "ratchet.header.owner-include"),
+        ("src/game/legacy.c", "ratchet.style.pad-access"),
+    ]
+    assert run_cli_at(root, "lint", "--diff", "HEAD") == 1
+
+
+def test_the_ratchet_lets_a_legacy_unit_keep_what_it_already_lacks(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "src/game/old.c", "void OldOne(Actor *a) {\n    a->pad04[0] = 1;\n}\n", owned=False)
+    write(root, "include/game/x.h", "typedef struct { s32 x; } Dup;\n")
+    write(root, "include/game/y.h", "typedef struct { s32 x; } Dup;\n")
+    commit_all(root)
+    write(root, "src/game/old.c", "void OldOne(Actor *a) {\n    a->pad04[0] = 2;\n}\n", owned=False)
+    write(root, "include/game/y.h", "typedef struct { s32 x; } Dup;\n#define Y 1\n")
+    assert ratchet_of(root) == []
+    # an owning include fixes the unit and a split pad in the header is additive
+    write(root, "src/game/old.c", "void OldOne(Actor *a) {\n    a->hp = 2;\n}\n")
+    assert ratchet_of(root) == []

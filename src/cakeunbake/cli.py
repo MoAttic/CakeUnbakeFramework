@@ -1,6 +1,7 @@
 """cakeunbake: one command for every phase of a C, C++ and assembly reverse engineering tree.
 
-Phase 0: dig, proposal. Phase 1: verify, report. Phase 2: recipe. Phase 3: lint, phase.
+Phase 0 hints: dig, proposal. Phase 1 map: verify, report. Phase 2 recreate: recipe, lint. Phase 3 proof: verify,
+phase. Phase 4 port: phase, with the Recomp and Exact Native Port gates.
 """
 
 from __future__ import annotations
@@ -16,7 +17,8 @@ from cakeunbake.dig.base import DigInput
 from cakeunbake.dig.proposal import write_proposal
 from cakeunbake.dig.run import dig
 from cakeunbake.guard.lint import lint
-from cakeunbake.guard.phase import phases
+from cakeunbake.guard.phase import blockers, gate_lines, phases
+from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.host import HostError
 from cakeunbake.phase1.load import load_program
 from cakeunbake.plugin import PluginError
@@ -113,9 +115,13 @@ def cmd_recipe(args: argparse.Namespace) -> int:
 def cmd_lint(args: argparse.Namespace) -> int:
     project = _project(args)
     paths = [Path(p).resolve() for p in args.paths] if args.paths else None
-    report = lint(project, plugins.load(project.plugin), paths)
+    plugin = plugins.load(project.plugin)
+    report = lint(project, plugin, paths)
     _say(report.lines())
-    return 1 if report.errors else 0
+    failures = ratchet(project, plugin, args.diff) if args.diff else []
+    if args.diff:
+        _say([f.text() for f in failures] + [f"ratchet: {len(failures)} touched function smells new since {args.diff}"])
+    return 1 if report.errors or failures else 0
 
 
 def cmd_phase(args: argparse.Namespace) -> int:
@@ -123,6 +129,9 @@ def cmd_phase(args: argparse.Namespace) -> int:
     recipes = sorted((project.root / "recipes").glob("*.toml")) if (project.root / "recipes").is_dir() else []
     states = phases(project, plugins.load(project.plugin), recipes)
     _say([s.line() for s in states])
+    if args.unlock:
+        _say(gate_lines(states, args.unlock))
+        return 1 if blockers(states, args.unlock) else 0
     if args.require is not None:
         return 0 if all(s.done for s in states if s.number <= args.require) else 1
     return 0
@@ -180,12 +189,20 @@ def parser() -> argparse.ArgumentParser:
     st.add_argument("--field", action="append", default=[], help="one member declaration, such as 's32 health;'")
     r.set_defaults(run=cmd_recipe)
 
-    lnt = sub.add_parser("lint", help="phase 3: the clean code guardrails")
+    lnt = sub.add_parser("lint", help="phase 2: the source recreation guardrails")
     lnt.add_argument("paths", nargs="*")
+    lnt.add_argument(
+        "--diff",
+        metavar="REF",
+        help="also fail when a function touched since REF gains any smell, whatever guard.budget holds",
+    )
     lnt.set_defaults(run=cmd_lint)
 
-    ph = sub.add_parser("phase", help="phase 3: where the tree stands in every phase")
+    ph = sub.add_parser("phase", help="phase 4: where the tree stands in every phase, and the port gates")
     ph.add_argument("--require", type=int, help="fail unless every phase up to this one is done")
+    ph.add_argument(
+        "--unlock", choices=("recomp", "native"), help="fail unless the Recomp or Exact Native Port gate is open"
+    )
     ph.set_defaults(run=cmd_phase)
 
     return top

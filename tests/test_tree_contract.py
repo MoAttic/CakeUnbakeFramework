@@ -239,6 +239,7 @@ TANGLED_C = (
     "extern int gLives;\n"
     'void TickOne(void) { __asm__("nop"); }\n'
     'void TickTwo(void) { __asm__("nop"); }\n'
+    '#include "tick.h"\n'
 )
 
 
@@ -259,7 +260,9 @@ def test_a_rule_budget_holds_its_findings(n64_tree: Tree, capsys: pytest.Capture
     assert run_n64(n64_tree, "lint") == 0
     capsys.readouterr()
     assert run_n64(n64_tree, "phase") == 0
-    assert "phase 3 guard: open, 0 lint errors and 4 findings under budget" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "0 lint errors and 4 findings under budget" in out
+    assert "phase 2 recreate: open" in out and "2 cheats" in out
 
 
 def test_a_rule_over_its_budget_fails_every_finding(n64_tree: Tree) -> None:

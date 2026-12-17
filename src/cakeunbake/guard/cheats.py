@@ -93,3 +93,80 @@ def taints(text: str) -> dict[str, list[str]]:
                 if hit.rule not in out[definition.name]:
                     out[definition.name].append(hit.rule)
     return out
+
+
+RAW_FILE = re.compile(r"^(?:code_800|data_800|sub_)", re.I)
+DECOMPILER_TEMP = re.compile(r"\b(?:sp(?=[0-9A-F]*\d)[0-9A-F]{2,3}|temp_\w+|var_\w+|arg\d+|phi_\w+)\b")
+_PAD_MEMBER = re.compile(r"\b(?:pad|gap|unk)\w*\s*\[", re.I)
+_STRUCT_OPEN = re.compile(r"\b(?:struct|union)\b[^;{}()]*\{")
+
+
+def raw_file_name(name: str) -> bool:
+    """A file named for an address or a decompiler label (`code_800...`, `data_800...`, `sub_...`)."""
+    return bool(RAW_FILE.match(name))
+
+
+def temp_hits(text: str) -> list[Hit]:
+    """Every decompiler temporary: `spXX`, `temp_*`, `var_*`, `argN` and `phi_*`."""
+    code = strip(text)
+    return [Hit("style.decompiler-temp", line_of(code, m.start()), m.group(0)) for m in DECOMPILER_TEMP.finditer(code)]
+
+
+def pad_struct_hits(text: str) -> list[Hit]:
+    """Every inline struct or union that stands in for a layout with a `pad`, `gap` or `unk` array."""
+    code = strip(text)
+    hits: list[Hit] = []
+    for match in _STRUCT_OPEN.finditer(code):
+        open_at = match.end() - 1
+        depth = 0
+        end = len(code)
+        for i in range(open_at, len(code)):
+            depth += (code[i] == "{") - (code[i] == "}")
+            if depth == 0:
+                end = i
+                break
+        member = _PAD_MEMBER.search(code, open_at, end)
+        if member:
+            hits.append(Hit("style.local-pad-struct", line_of(code, match.start()), _line(code, member.start())))
+    return hits
+
+
+PAD_ACCESS = re.compile(r"(?:\.|->)\s*((?:pad|gap)(?:_\w+|\d\w*)?)\b")
+
+
+def pad_access_hits(text: str) -> list[Hit]:
+    """Every read, write or address of a `.pad`, `->pad`, `.gap` or `->gap` field, with or without a suffix.
+
+    No source names a pad field, so a header may split a pad into real fields without breaking a caller.
+    """
+    code = strip(text)
+    return [Hit("style.pad-access", line_of(code, m.start()), m.group(1)) for m in PAD_ACCESS.finditer(code)]
+
+
+_TAG_BODY = re.compile(r"\b(?:struct|union|enum)\s+(\w+)\s*\{")
+_TYPEDEF_NAME = re.compile(r"^[ \t]*typedef\b[^;{}()]*?\b(\w+)\s*;", re.M)
+_TYPEDEF_FNPTR = re.compile(r"\btypedef\b[^;{}]*?\(\s*\*\s*(\w+)\s*\)")
+_TYPEDEF_BODY = re.compile(r"\}\s*(\w+)\s*;")
+
+
+def type_names(text: str) -> list[tuple[str, int]]:
+    """Each struct, union, enum and typedef name a file defines, once per name, with its line.
+
+    A forward declaration (`struct Foo;`) defines nothing and is not read.
+    """
+    code = strip(text)
+    seen: dict[str, int] = {}
+    for pattern in (_TAG_BODY, _TYPEDEF_NAME, _TYPEDEF_FNPTR):
+        for m in pattern.finditer(code):
+            seen.setdefault(m.group(1), line_of(code, m.start(1)))
+    for m in re.finditer(r"\btypedef\s+(?:struct|union|enum)\b[^;{}]*\{", code):
+        depth, i = 0, m.end() - 1
+        while i < len(code):
+            depth += (code[i] == "{") - (code[i] == "}")
+            if depth == 0:
+                break
+            i += 1
+        tail = _TYPEDEF_BODY.match(code, i)
+        if tail:
+            seen.setdefault(tail.group(1), line_of(code, tail.start(1)))
+    return sorted(seen.items(), key=lambda kv: kv[1])

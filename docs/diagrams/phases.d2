@@ -1,10 +1,14 @@
 direction: down
 
-phase0: "Phase 0: Dig and Evidence\nHeaders, strings, symbols, scheme hints\nGate: every release binary dug" {
+docs_track: "Continuous Documentation Track (Starts in Phase 0 -> Phase 4)\nCanonical Markdown + D2 under git docs/ (one way GitHub Wiki mirror)\nP0: binary/toolchain map -> P1: modules/ABI quirks -> P2: structs/contracts\nP3: asset formats + exact hardware quirks -> P4: guides shim removal & overhaul" {
+  shape: page
+}
+
+phase0: "Phase 0: Dig and Evidence\nHeaders, strings, symbols, scheme hints\nStart docs/: binary map & toolchain provenance\nGate: every release binary dug" {
   shape: rectangle
 }
 
-phase1: "Phase 1: Map and 100% Compilable Baseline\nAll units mapped, 0 unmapped bytes\nGate: 100% functions + 100% code bytes in C (fuzzy or exact)\nRatchet active: zero new smells + zero rejiggle organic headers" {
+phase1: "Phase 1: Map and 100% Compilable Baseline\nAll units mapped, 0 unmapped bytes\nGate: 100% functions + 100% code bytes in C (fuzzy or exact)\nRatchet active: zero new smells + zero rejiggle organic headers\nIterate docs/: module boundaries & ABI quirks" {
   shape: rectangle
 }
 
@@ -12,11 +16,11 @@ recomp_gate: "PORT GATE 1: Recomp Unlocked\nStatic Recomp starts ONLY after Phas
   shape: diamond
 }
 
-phase2: "Phase 2: Source Recreation (Original Source Fidelity)\n0 code_800* / data_800* files, 0 func_ / D_ / unk names\n0 spXX / temp_ / arg0 decompiler vars, 0 raw pointer offsets\n0 unit externs, 0 local pad structs, 0 ->pad accesses\nCanonical 1:1 owning headers and single home include/ structs" {
+phase2: "Phase 2: Source Recreation (Original Source Fidelity)\n0 code_800* / data_800* files, 0 func_ / D_ / unk names\n0 spXX / temp_ / arg0 decompiler vars, 0 raw pointer offsets\n0 unit externs, 0 local pad structs, 0 ->pad accesses\nCanonical 1:1 owning headers and single home include/ structs\nIterate docs/: canonical structs & state machines" {
   shape: rectangle
 }
 
-phase3: "Phase 3: 100% Byte Exact Proof and Zero Cheats\n100% exact functions (0 fuzzy, 0 asm stand ins, 0 asm normalizers)\n100% data matched + 100% asset blobs decoded\nReal linker script rebuild matching hash with zero lint budgets" {
+phase3: "Phase 3: 100% Byte Exact Proof and Zero Cheats\n100% exact functions (0 fuzzy, 0 asm stand ins, 0 asm normalizers)\n100% data matched + 100% asset blobs decoded\nReal linker script rebuild matching hash with zero lint budgets\nIterate docs/: asset formats, timing & proven hardware quirks" {
   shape: rectangle
 }
 
@@ -24,7 +28,7 @@ port_gate: "PORT GATE 2: Exact Native Port Cutover\nReplace fuzzy or recomp code
   shape: diamond
 }
 
-phase4: "Phase 4: Shim Removal and Full Modern Overhaul\nRemove console hardware shim completely\nModern cross platform engine (Desktop, Android, WebAssembly)\nVendor neutral git docs/ + D2 mirrored one way to GitHub Wiki" {
+phase4: "Phase 4: Shim Removal and Full Modern Overhaul\nLean on Phase 0..3 quirk & format docs to safely remove shim\nReplace console era native code with clean cross platform engine\nDesktop, Android single APK, WebAssembly browser mode" {
   shape: rectangle
 }
 
@@ -33,4 +37,10 @@ phase1 -> recomp_gate: "100% functions + 100% code (fuzzy or exact)"
 recomp_gate -> phase2: "decomp continues in parallel with Recomp"
 phase2 -> phase3: "clean source recreation passes zero budget lint"
 phase3 -> port_gate: "100% exact code, data, and blobs"
-port_gate -> phase4: "cut over to exact native source and remove shim"
+port_gate -> phase4: "cut over to exact native source"
+
+phase0 -> docs_track: "P0 start"
+phase1 -> docs_track: "P1 quirks"
+phase2 -> docs_track: "P2 contracts"
+phase3 -> docs_track: "P3 formats"
+docs_track -> phase4: "feeds safe shim removal and overhaul"

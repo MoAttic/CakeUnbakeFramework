@@ -2,9 +2,12 @@
 
 CakeUnbakeFramework enforces five vertical phases from binary extraction to zero shim modern overhaul. A phase closes only after every earlier phase passes.
 
+Documentation is a **continuous track starting in Phase 0 and iterating through every phase** under `docs/` (plain Markdown plus D2 diagrams mirrored one way to GitHub Wiki). Phase 4 leans directly on that accumulated quirk and subsystem documentation when removing console shims and overhauling original code.
+
 ## Phase 0: Dig and Evidence
 
 - Extract headers, strings, symbols, debug records, and coding scheme proposals from every supported release binary.
+- **Docs (started here):** Record binary layout, compiler and toolchain provenance, segment map, and initial D2 architecture overview under `docs/`.
 - Exit gate: every declared version has dig tables 1 and 2 generated.
 
 ## Phase 1: Map and 100% Compilable Baseline
@@ -12,6 +15,7 @@ CakeUnbakeFramework enforces five vertical phases from binary extraction to zero
 - Map every code and data unit across every version with zero unmapped bytes.
 - Compile C or C++ source (fuzzy or exact) for every function until **100% of functions and 100% of code bytes** build cleanly.
 - Touched code ratchet (`cakeunbake lint --diff`) activates from the first commit: legacy repo budgets burn down gradually, while newly edited functions introduce zero new smells.
+- **Docs (iterated):** Document module boundaries, memory map, call flows, and early console/ABI quirks uncovered while bringing Recomp online.
 - **Port Gate 1 (Recomp Unlocked):** A static recompilation or native port repository may legally begin **only** after Phase 1 reaches 100% functions and 100% code bytes (fuzzy or exact). Earlier starts are refused.
 
 ## Phase 2: Source Recreation (Original Source Fidelity)
@@ -22,6 +26,7 @@ CakeUnbakeFramework enforces five vertical phases from binary extraction to zero
 - Zero decompiler temporaries (`spXX`, `temp_*`, `var_*`, `arg0`, `phi_*`) via `style.decompiler-temp`.
 - Zero raw pointer offset casts (`*(T*)((u8*)p + 0x...)`) via `cheat.pointer-offset`.
 - Zero unit `extern` declarations, zero inline padded struct stubs in `.c` files, zero `->pad` or `.pad` accesses, and canonical 1 to 1 owning headers. See [Organic Headers](Organic-Headers).
+- **Docs (iterated):** Document canonical structs, state machines, and subsystem contracts as headers crystallize organically.
 - Exit gate: zero pending recipe steps and zero lint findings with zero budget exemptions.
 
 ## Phase 3: 100% Byte Exact Proof and Zero Cheats
@@ -29,10 +34,11 @@ CakeUnbakeFramework enforces five vertical phases from binary extraction to zero
 - Achieve 100% byte exact functions (zero fuzzy, zero `INCLUDE_ASM`, zero `NON_MATCHING`, zero `FAKEMATCH`, zero per function assembly normalizers).
 - Achieve 100% matched initialized data and 100% decoded asset blobs.
 - Prove every version rebuilds byte for byte through a real linker script to its hash of record.
+- **Docs (iterated):** Lock down asset and blob binary formats, data tables, fixed point math, frame timing, and subtle console hardware quirks proven by byte exact matching across regional editions.
 - **Port Gate 2 (Exact Native Port Cutover):** Cut the port repository over from fuzzy or recomp code to the 100% recreated, exact verified C source.
 
 ## Phase 4: Shim Removal and Full Modern Overhaul
 
-- Delete the console hardware shim completely once the exact native port is proven.
+- **Lean on Phase 0 through 3 docs:** Use the recorded hardware quirks, timing invariants, and format specs to safely delete the console hardware shim and overhaul console era native code without losing subtle original game behavior.
 - Replace console era rendering, audio, memory, and asset pipelines with clean native cross platform architecture across desktop, mobile, and WebAssembly.
-- Document engine subsystems, file formats, and overhaul architecture as plain Markdown and D2 diagrams under `docs/` in git (mirrored one way to GitHub Wiki on `main` pushes).
+- Keep overhaul architecture diagrams and behavioral quirk notes current in `docs/` (mirrored one way to GitHub Wiki on `main` pushes).

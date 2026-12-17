@@ -1,0 +1,38 @@
+direction: down
+
+prewave: "Pre-Wave: 1.0 Stability & Ledger Baseline\nPort Gate 2 cleared, 1.0 ships on exact C over shim\nMitigate N64 CC stutter via startup prewarm / uber-shader\nTrack all open shim symbols in monotonic deprecation ledger" {
+  shape: rectangle
+}
+
+waveA: "Wave A: UI & Host Input (Lowest Risk)\nMove menus, prompts, bindings into code/ui & code/client\nRetire SI/PIF/IOP controller polling wrappers\nKEEP native console save/memcard format interoperable" {
+  shape: rectangle
+}
+
+waveB: "Wave B: Graphics & Display Lists (Highest FPS Payoff)\nCut over pass by pass: HUD/menus -> particles -> world/actors\nReplace Fast3D / GS streams with fixed-material code/renderer\nPermanently eliminates N64 CC shader compile stutter" {
+  shape: rectangle
+}
+
+waveC: "Wave C: Audio & RSP/DSP Microcode\nRetire vendored audio ABI & virtual-clock audio FIFOs\nDirect native mixer in code/client (banks + WAV/OGG mods)\nDecouples audio from fake hardware interrupts" {
+  shape: rectangle
+}
+
+waveD: "Wave D: Asset DMA, OS Scheduler, Clock & Guest Memory\nLayered pack VFS in code/qcommon (replaces ROM/CD DMA)\nDeterministic native SV_Frame / CL_Frame fixed timestep\nDelete RDRAM/TLB windows, guest threads, signal-fault shims" {
+  shape: rectangle
+}
+
+unlocked: "Unlocked Modern Architecture\nClient/Server Rollback Netcode (deterministic snapshots)\nZero-shim WebAssembly browser builds\nSandboxed Quake 3 style modding + 4K/8K 120 FPS" {
+  shape: hexagon
+}
+
+permanent: "Permanent Preservation Invariants (Never Removed)\nNative console save / memory card format interop\n(N64 Controller Pak, PS2 Memory Card, etc.)\nShared installer/crash kit + regression/TAS harnesses" {
+  shape: page
+}
+
+prewave -> waveA: "ledger frozen, 1.0 live"
+waveA -> waveB: "native input & UI ready"
+waveB -> waveC: "no display lists in guest RAM"
+waveC -> waveD: "no RSP/DSP buffers or AI clock"
+waveD -> unlocked: "zero hardware shim remaining"
+
+permanent -> waveA: "preserve save format"
+permanent -> waveD: "preserve save format & tests"

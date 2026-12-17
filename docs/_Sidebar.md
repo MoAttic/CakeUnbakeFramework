@@ -1,3 +1,4 @@
 - [Home](Home)
 - [Vertical Phases](Phases)
+- [Phase 4 Shim Removal](Phase-4-Shim-Removal)
 - [Organic Headers](Organic-Headers)

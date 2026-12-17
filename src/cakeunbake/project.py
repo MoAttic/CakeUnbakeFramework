@@ -1,0 +1,192 @@
+"""The project file `cakeunbake.toml` at the root of a decomp tree.
+
+Every game fact lives here and in the tree beside it: the dumps of each version, their hashes, the segments of a
+cartridge, the toolchain path and the coding scheme. The framework core and the plugins hold none of them.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import tomllib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+FILE_NAME = "cakeunbake.toml"
+
+
+class ProjectError(ValueError):
+    """The project file is missing or names a value the framework refuses."""
+
+
+@dataclass(frozen=True)
+class Segment:
+    name: str
+    rom: int
+    end: int
+    vram: int
+    code: bool = True
+
+
+@dataclass(frozen=True)
+class Version:
+    name: str
+    dump: Path
+    hash: str = ""
+    program: str = ""
+    segments: tuple[Segment, ...] = ()
+
+
+@dataclass(frozen=True)
+class Toolchain:
+    family: str = ""
+    cc: tuple[str, ...] = ()
+    cflags: tuple[str, ...] = ()
+    cxx: tuple[str, ...] = ()
+    cxxflags: tuple[str, ...] = ()
+    assembler: tuple[str, ...] = ()
+    asflags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Scheme:
+    """The coding scheme of the original source: the case of each kind of name, and the folder layout."""
+
+    functions: str = "any"
+    files: str = "any"
+    types: str = "any"
+    globals: str = "any"
+    macros: str = "UPPER_SNAKE"
+
+
+@dataclass
+class Project:
+    root: Path
+    name: str
+    plugin: str
+    versions: list[Version]
+    src: Path
+    include: list[Path]
+    asm: Path
+    build: Path
+    toolchain: Toolchain = field(default_factory=Toolchain)
+    scheme: Scheme = field(default_factory=Scheme)
+    guard: dict[str, Any] = field(default_factory=dict)
+    runner: tuple[str, ...] = ()
+    readme: Path | None = None
+    map_version: str = ""
+
+    def version(self, name: str | None) -> list[Version]:
+        if not name:
+            return list(self.versions)
+        chosen = [v for v in self.versions if v.name == name]
+        if not chosen:
+            known = ", ".join(v.name for v in self.versions)
+            raise ProjectError(f"no version {name}: the project names {known}")
+        return chosen
+
+    def version_dir(self, version: str) -> Path:
+        return self.root / "versions" / version
+
+    @property
+    def state_dir(self) -> Path:
+        return self.root / ".cakeunbake"
+
+
+def _int(value: Any, where: str) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        try:
+            return int(value, 0)
+        except ValueError:
+            pass
+    raise ProjectError(f"{where}: expected a number, found {value!r}")
+
+
+def _strings(value: Any, where: str) -> tuple[str, ...]:
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        return tuple(shlex.split(value))
+    if isinstance(value, list) and all(isinstance(v, str) for v in value):
+        return tuple(value)
+    raise ProjectError(f"{where}: expected a list of strings")
+
+
+def find_root(start: Path) -> Path:
+    here = start.resolve()
+    for folder in (here, *here.parents):
+        if (folder / FILE_NAME).is_file():
+            return folder
+    raise ProjectError(f"no {FILE_NAME} in {start} or a folder above it")
+
+
+def load(root: Path) -> Project:
+    path = root / FILE_NAME
+    if not path.is_file():
+        raise ProjectError(f"no {FILE_NAME} in {root}")
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    head = data.get("project", {})
+    if "plugin" not in head:
+        raise ProjectError(f"{FILE_NAME}: project.plugin is required")
+    versions: list[Version] = []
+    for i, raw in enumerate(data.get("version", [])):
+        where = f"version[{i}]"
+        if "name" not in raw or "dump" not in raw:
+            raise ProjectError(f"{where}: name and dump are required")
+        segments = tuple(
+            Segment(
+                name=str(s["name"]),
+                rom=_int(s["rom"], f"{where}.segment.rom"),
+                end=_int(s["end"], f"{where}.segment.end"),
+                vram=_int(s["vram"], f"{where}.segment.vram"),
+                code=bool(s.get("code", True)),
+            )
+            for s in raw.get("segment", [])
+        )
+        versions.append(
+            Version(
+                name=str(raw["name"]),
+                dump=(root / str(raw["dump"])),
+                hash=str(raw.get("hash", "")).lower(),
+                program=str(raw.get("program", "")),
+                segments=segments,
+            )
+        )
+    if not versions:
+        raise ProjectError(f"{FILE_NAME}: at least one [[version]] is required")
+    tool = data.get("toolchain", {})
+    scheme = data.get("scheme", {})
+    known = {f for f in Scheme.__dataclass_fields__}
+    unknown = sorted(set(scheme) - known)
+    if unknown:
+        raise ProjectError(f"{FILE_NAME}: scheme keys {', '.join(unknown)} are not known")
+    host = data.get("host", {})
+    env_runner = os.environ.get("CAKEUNBAKE_RUNNER", "")
+    report = data.get("report", {})
+    return Project(
+        root=root,
+        name=str(head.get("name", root.name)),
+        plugin=str(head["plugin"]),
+        versions=versions,
+        src=root / str(head.get("src", "src")),
+        include=[root / p for p in head.get("include", ["include"])],
+        asm=root / str(head.get("asm", "asm")),
+        build=root / str(head.get("build", "build")),
+        toolchain=Toolchain(
+            family=str(tool.get("family", "")),
+            cc=_strings(tool.get("cc"), "toolchain.cc"),
+            cflags=_strings(tool.get("cflags"), "toolchain.cflags"),
+            cxx=_strings(tool.get("cxx"), "toolchain.cxx"),
+            cxxflags=_strings(tool.get("cxxflags"), "toolchain.cxxflags"),
+            assembler=_strings(tool.get("as"), "toolchain.as"),
+            asflags=_strings(tool.get("asflags"), "toolchain.asflags"),
+        ),
+        scheme=Scheme(**{k: str(v) for k, v in scheme.items()}),
+        guard=dict(data.get("guard", {})),
+        runner=tuple(shlex.split(env_runner)) if env_runner else _strings(host.get("runner"), "host.runner"),
+        readme=(root / str(report["readme"])) if "readme" in report else root / "README.md",
+        map_version=str(report.get("map_version", versions[0].name)),
+    )

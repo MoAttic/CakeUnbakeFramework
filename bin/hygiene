@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Refuse a tree that tracks game bytes, a binary file, a host path, a private host name or a pipe table.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+status=0
+files=()
+if git rev-parse --git-dir >/dev/null 2>&1; then
+    while IFS= read -r -d '' f; do files+=("$f"); done < <(git ls-files -z --cached --others --exclude-standard)
+else
+    while IFS= read -r -d '' f; do files+=("${f#./}"); done < <(find . -type f -not -path './.git/*' -print0)
+fi
+for f in "${files[@]}"; do
+    [[ -f "$f" ]] || continue
+    case "$f" in
+        *.z64|*.n64|*.v64|*.iso|*.bin|*.cue|*.chd|*.elf|*.o|*.a|*.sym|*.SYM|*.lnk|*.LNK|*.zip|*.7z|*.gz)
+            echo "hygiene: $f: a dump, an object or an archive is never tracked"; status=1 ;;
+    esac
+    if [[ -s "$f" ]] && ! grep -Iq . "$f"; then
+        echo "hygiene: $f: binary content is never tracked"; status=1
+    fi
+done
+text=()
+for f in "${files[@]}"; do
+    [[ -f "$f" && "$f" != bin/hygiene && "$f" != LICENSE ]] && text+=("$f")
+done
+if [[ ${#text[@]} -gt 0 ]]; then
+    if grep -nE '(^|[^A-Za-z0-9_.-])/(home|mnt|Users|opt|srv)/' "${text[@]}"; then
+        echo "hygiene: an absolute host path is tracked"; status=1
+    fi
+    if grep -niE '\b(chatgpt|openai|copilot)\b|\bclaude\b|\.internal\b|\b10\.[0-9]+\.[0-9]+\.[0-9]+\b|\b192\.168\.' "${text[@]}"; then
+        echo "hygiene: a tool name, a private host name or a private address is tracked"; status=1
+    fi
+fi
+if grep -nE '^\s*\|' README.md; then
+    echo "hygiene: README.md holds a pipe table"; status=1
+fi
+exit "$status"

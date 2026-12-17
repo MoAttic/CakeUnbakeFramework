@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run the test suite. Every fixture is made in memory, so no dump is needed.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+if [[ ! -x .venv/bin/python || "$(sha256sum pyproject.toml)" != "$(cat .venv/.pyproject.sha256 2>/dev/null)" ]]; then
+    bin/dev-setup
+fi
+mkdir -p .tmp
+root=$(mktemp -d "$PWD/.tmp/tests.XXXXXX")
+trap 'rm -rf -- "$root"' EXIT
+exec .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp "$root" "$@"

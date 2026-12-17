@@ -1,0 +1,55 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cakeunbake"
+dynamic = ["version"]
+description = "A generic C, C++ and assembly reverse engineering framework with thin console plugins"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+cakeunbake = "cakeunbake.cli:main"
+
+[project.entry-points."cakeunbake.plugins"]
+n64 = "cakeunbake.plugins.n64:plugin"
+ps2 = "cakeunbake.plugins.ps2:plugin"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["cakeunbake", "cakeunbake.*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "cakeunbake.__version__" }
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.format]
+skip-magic-trailing-comma = true
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "T20"]
+
+[tool.ruff.lint.isort]
+split-on-trailing-comma = false
+
+[tool.ruff.lint.per-file-ignores]
+"src/cakeunbake/cli.py" = ["T20"]
+"tests/*" = ["T20"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

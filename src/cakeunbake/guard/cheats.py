@@ -1,0 +1,95 @@
+"""The cheat and fuzzy match detectors.
+
+A matching build proves the bytes. These prove the source that made them is real C: no inline assembly, no
+assembler macros, no FAKEMATCH or NON_MATCHING side, no raw words in tracked assembly and no raw pointer offset
+casts that stand in for a struct. The same detection taints a function in the build, so a function that builds
+exact only through a cheat counts fuzzy.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from cakeunbake.guard.source import definitions, line_of, strip
+
+INLINE_ASM = re.compile(r"\b(?:__asm__|__asm|asm)\b\s*(?:volatile\b|__volatile__\b)?\s*(?:goto\s*)?\(")
+FAKEMATCH = re.compile(r"\bFAKEMATCH\b")
+NON_MATCHING = re.compile(r"\bNON_MATCHING\b|\bNONMATCHING\b")
+MACRO = re.compile(r"^\s*\.macro\b", re.M)
+RAW_WORD = re.compile(
+    r"^\s*(?:[A-Za-z_.$][\w.$]*:\s*)?\.(?:word|4byte|long|half|2byte|short|byte|quad)\s+(?:0x|-?\d)", re.M
+)
+INCBIN = re.compile(r"^\s*\.incbin\b", re.M)
+INCLUDE_ASM = re.compile(r"\bINCLUDE_(?:ASM|RODATA|DATA)\s*\(")
+_BYTE_TYPES = r"(?:u8|s8|char|unsigned\s+char|signed\s+char|uint8_t|int8_t|uintptr_t|intptr_t)"
+POINTER_OFFSET = re.compile(
+    r"\(\s*(?:const\s+|volatile\s+)*[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*\s*\*+\s*\)\s*\(\s*\(\s*(?:const\s+)?"
+    + _BYTE_TYPES
+    + r"\s*\*\s*\)\s*[\w.\->\[\]]+\s*[+-]\s*(?:0x[0-9a-fA-F]+|\d+)\s*\)"
+)
+INT_POINTER = re.compile(r"\(\s*(?:u32|s32|uintptr_t|int|unsigned\s+int|long)\s*\)\s*[\w.\->]+\s*\+\s*0x[0-9a-fA-F]+")
+
+
+@dataclass(frozen=True)
+class Hit:
+    rule: str
+    line: int
+    text: str
+
+
+def c_hits(text: str) -> list[Hit]:
+    """Every cheat in a C or C++ file. FAKEMATCH and NON_MATCHING are read in comments too."""
+    code = strip(text)
+    hits: list[Hit] = []
+    for rule, pattern, source in (
+        ("cheat.inline-asm", INLINE_ASM, code),
+        ("cheat.pointer-offset", POINTER_OFFSET, code),
+        ("cheat.int-pointer", INT_POINTER, code),
+        ("cheat.fakematch", FAKEMATCH, text),
+        ("cheat.non-matching", NON_MATCHING, text),
+    ):
+        for match in pattern.finditer(source):
+            hits.append(Hit(rule, line_of(source, match.start()), _line(text, match.start())))
+    return sorted(hits, key=lambda h: (h.line, h.rule))
+
+
+def asm_hits(text: str) -> list[Hit]:
+    hits = [Hit("cheat.macro", line_of(text, m.start()), _line(text, m.start())) for m in MACRO.finditer(text)]
+    hits += [Hit("cheat.raw-word", line_of(text, m.start()), _line(text, m.start())) for m in RAW_WORD.finditer(text)]
+    hits += [Hit("cheat.incbin", line_of(text, m.start()), _line(text, m.start())) for m in INCBIN.finditer(text)]
+    return sorted(hits, key=lambda h: (h.line, h.rule))
+
+
+def _line(text: str, offset: int) -> str:
+    start = text.rfind("\n", 0, offset) + 1
+    end = text.find("\n", offset)
+    return text[start : end if end >= 0 else len(text)].strip()
+
+
+def taints(text: str) -> dict[str, list[str]]:
+    """The functions of a C file that a cheat touches, with the rules that touch each one.
+
+    A hit inside a function body taints that function. A hit in the lines just above a definition (comments and
+    blank lines only between) taints that definition too.
+    """
+    hits = c_hits(text)
+    if not hits:
+        return {}
+    code = strip(text)
+    lines = text.splitlines()
+    out: dict[str, list[str]] = {}
+    for definition in definitions(code):
+        if not definition.body:
+            continue
+        first = line_of(code, definition.start)
+        last = line_of(code, definition.end)
+        above = first - 1
+        while above >= 1 and (not lines[above - 1].strip() or lines[above - 1].strip().startswith(("/*", "*", "//"))):
+            above -= 1
+        for hit in hits:
+            if above < hit.line <= last:
+                out.setdefault(definition.name, [])
+                if hit.rule not in out[definition.name]:
+                    out[definition.name].append(hit.rule)
+    return out

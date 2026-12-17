@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Make the private environment of the checkout: .venv with the package and its development tools.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+python3 -m venv --clear .venv
+.venv/bin/pip install --quiet -e '.[dev]'
+sha256sum pyproject.toml > .venv/.pyproject.sha256

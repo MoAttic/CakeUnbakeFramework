@@ -29,9 +29,15 @@ include = ["cakeunbake", "cakeunbake.*"]
 [tool.setuptools.dynamic]
 version = { attr = "cakeunbake.__version__" }
 
+[tool.setuptools.package-data]
+"cakeunbake" = ["resources/*", "resources/make/*"]
+"cakeunbake.resources" = ["*.sh"]
+"cakeunbake.resources.make" = ["*.c"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+extend-exclude = ["src/cakeunbake/resources/make"]
 
 [tool.ruff.format]
 skip-magic-trailing-comma = true
@@ -50,6 +56,7 @@ split-on-trailing-comma = false
 python_version = "3.12"
 strict = true
 files = ["src"]
+exclude = ["src/cakeunbake/resources/make/"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

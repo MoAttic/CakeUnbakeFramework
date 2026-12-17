@@ -1,0 +1,214 @@
+"""Tests for canonical zero-pipe-table README reports and [report] project fields."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+from conftest import Tree
+from test_n64 import PLAYER_C, PLAYER_H
+from test_n64 import run as run_n64
+
+from cakeunbake.phase1.report import END, START, bar, readme_block, row
+from cakeunbake.plugins.n64 import plugin as n64
+from cakeunbake.project import Project, Version, load
+
+
+def _project(
+    tmp_path: Path, versions: list[str], *, map_version: str = "", map_link: str = "", map_repo: str = ""
+) -> Project:
+    return Project(
+        root=tmp_path,
+        name="Example",
+        plugin="n64",
+        versions=[Version(v, tmp_path / f"{v}.z64") for v in versions],
+        src=tmp_path / "src",
+        include=[tmp_path / "include"],
+        asm=tmp_path / "asm",
+        build=tmp_path / "build",
+        map_version=map_version or versions[0],
+        map_link=map_link,
+        map_repo=map_repo,
+    )
+
+
+def _cart(
+    version: str,
+    *,
+    rom_size: int,
+    code: tuple[int, int, int],
+    data: tuple[int, int, int],
+    functions: tuple[int, int, int],
+    blobs: tuple[int, int],
+    sha256: str,
+    cartridge_id: str = "",
+    region: str = "",
+    description: str = "",
+    game_id: str = "GAME",
+    country: str = "North America",
+) -> dict[str, Any]:
+    return {
+        "id": game_id,
+        "version": version,
+        "rom_size": rom_size,
+        "code": {"matched": code[0] + code[1], "exact": code[0], "fuzzy": code[1], "total": code[2]},
+        "data": {"matched": data[0] + data[1], "exact": data[0], "fuzzy": data[1], "total": data[2]},
+        "functions": {
+            "matched": functions[0] + functions[1],
+            "exact": functions[0],
+            "fuzzy": functions[1],
+            "total": functions[2],
+        },
+        "blobs": {"decoded": blobs[0], "total": blobs[1]},
+        "header": {"game_id": game_id, "country": country, "bytes": 0},
+        "sha256": sha256,
+        "cartridge_id": cartridge_id,
+        "region": region,
+        "description": description,
+        "hash": {"algorithm": "sha1", "expected": "0" * 40, "built": "0" * 40, "match": True},
+    }
+
+
+def test_bar_and_row_flooring_and_fuzzy_reach() -> None:
+    assert bar(1653898, 2766611, 7859454) == "████▒▒▒░░░░░░░░░░░░░"
+    assert bar(0, 0, 100) == "░" * 20
+    assert bar(100, 100, 100) == "█" * 20
+    assert bar(0, 0, 0) == "░" * 20
+
+    exact_only = row("data", 9, 27104, 27104, 789700)
+    assert exact_only == "data      [░░░░░░░░░░░░░░░░░░░░]   3.43%  27,104 of 789,700"
+    assert "(~" not in exact_only
+
+    with_fuzzy = row("code", 9, 529012, 901500, 978924)
+    assert with_fuzzy == "code      [██████████▒▒▒▒▒▒▒▒░░]  54.04% (~92.09%)  529,012 of 978,924"
+
+    full = row("all", 8, 41938786, 41938786, 41938786, "bytes")
+    assert full == "all      [████████████████████]  100.00%  41,938,786 of 41,938,786 bytes"
+
+
+def test_readme_block_canonical_zero_pipe_table_layout(tmp_path: Path) -> None:
+    carts = [
+        _cart(
+            "us-2.0",
+            rom_size=2606981,
+            code=(529012, 372488, 978924),
+            data=(27104, 0, 789700),
+            functions=(2172, 486, 2669),
+            blobs=(0, 838273),
+            sha256="1" * 64,
+            cartridge_id="SLUS-20090",
+            region="North America",
+            description="NTSC release, v2.00.",
+        ),
+        _cart(
+            "eu",
+            rom_size=2714195,
+            code=(529852, 372600, 979820),
+            data=(27024, 0, 895924),
+            functions=(2172, 486, 2669),
+            blobs=(0, 838367),
+            sha256="2" * 64,
+            cartridge_id="SLES-50078",
+            region="Europe",
+            description="PAL release, v1.00",
+        ),
+    ]
+    proj = _project(
+        tmp_path, ["us-2.0", "eu"], map_version="us-2.0", map_link="https://example.org/map/", map_repo="demo"
+    )
+    text = readme_block(proj, n64, carts)
+    lines = text.splitlines()
+
+    assert lines[0] == START
+    assert lines[-1] == END
+    assert not any(line.lstrip().startswith("|") for line in lines)
+    assert "bytes exact" not in text
+    assert ".." not in text
+
+    # Top <pre> block has all + each version padded to max_len + 1 (7) + space before [
+    assert lines[1].startswith("<pre><code>all     [")
+    assert " bytes</code><br><code>us-2.0  [" in lines[1]
+    assert " bytes</code><br><code>eu      [" in lines[1]
+
+    # Overview SVG immediately after top <pre>, separated by one blank line, linked with anchor
+    assert lines[2] == ""
+    assert (
+        lines[3]
+        == '<a href="https://example.org/map/#demo-us-2.0"><img src="docs/overview-us-2.0.svg" width="720"></a>'
+    )
+
+    # Per-version header + <pre> immediately below with no blank line between header and <pre>
+    assert lines[4] == ""
+    assert lines[5] == f"us-2.0 (SLUS-20090, North America). NTSC release, v2.00. SHA256 `{'1' * 64}`"
+    assert lines[6].startswith("<pre><code>code      [")
+    assert "</code><br><code>data      [" in lines[6]
+    assert "</code><br><code>functions [" in lines[6]
+    assert "</code><br><code>blobs     [" in lines[6]
+    assert lines[6].endswith("0 of 838,273</code></pre>")
+
+    assert lines[7] == ""
+    assert lines[8] == f"eu (SLES-50078, Europe). PAL release, v1.00. SHA256 `{'2' * 64}`"
+
+
+def test_readme_block_map_link_variants(tmp_path: Path) -> None:
+    cart = _cart(
+        "us", rom_size=1000, code=(500, 0, 500), data=(0, 0, 500), functions=(1, 0, 1), blobs=(0, 0), sha256="a" * 64
+    )
+    plain = readme_block(_project(tmp_path, ["us"]), n64, [cart])
+    assert '\n\n<img src="docs/overview-us.svg" width="720">\n\n' in plain
+
+    with_link_only = readme_block(_project(tmp_path, ["us"], map_link="https://example.org/nrw/"), n64, [cart])
+    assert '<a href="https://example.org/nrw/"><img src="docs/overview-us.svg" width="720"></a>' in with_link_only
+
+    with_hash_already = readme_block(
+        _project(tmp_path, ["us"], map_link="https://example.org/map/#custom", map_repo="nrw"), n64, [cart]
+    )
+    assert (
+        '<a href="https://example.org/map/#custom"><img src="docs/overview-us.svg" width="720"></a>'
+        in with_hash_already
+    )
+
+
+def test_project_report_fields_and_measure_facts(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    toml = root / "cakeunbake.toml"
+    toml.write_text(
+        toml.read_text() + '\n[report]\nmap_version = "us"\nmap_link = "https://example.org/map/"\nmap_repo = "synth"\n'
+    )
+    # Add version facts to [[version]]
+    text = toml.read_text().replace(
+        'name = "us"\n',
+        'name = "us"\ncartridge_id = "NUS-NSYE-0"\nregion = "USA"\ndescription = "Synthetic NTSC cart."\n',
+        1,
+    )
+    toml.write_text(text)
+
+    project = load(root)
+    assert project.map_version == "us"
+    assert project.map_link == "https://example.org/map/"
+    assert project.map_repo == "synth"
+
+    for step in ("dig", "map", "split"):
+        assert run_n64(n64_tree, step) == 0
+    (root / "src" / "game").mkdir(parents=True)
+    (root / "include" / "game").mkdir(parents=True)
+    (root / "src" / "game" / "player.c").write_text(PLAYER_C)
+    (root / "include" / "game" / "player.h").write_text(PLAYER_H)
+    for step in ("build", "verify", "report"):
+        assert run_n64(n64_tree, step) == 0
+
+    expected_sha256 = hashlib.sha256(n64_tree.dump.read_bytes()).hexdigest()
+    cart = json.loads((root / "progress.json").read_text())["carts"][0]
+    assert cart["sha256"] == expected_sha256
+    assert cart["hash"]["algorithm"] == "sha1"
+    assert cart["hash"]["expected"] == n64_tree.digest
+    assert cart["cartridge_id"] == "NUS-NSYE-0"
+    assert cart["region"] == "USA"
+    assert cart["description"] == "Synthetic NTSC cart."
+
+    readme = (root / "README.md").read_text()
+    assert '<a href="https://example.org/map/#synth-us"><img src="docs/overview-us.svg" width="720"></a>' in readme
+    assert f"us (NUS-NSYE-0, USA). Synthetic NTSC cart. SHA256 `{expected_sha256}`" in readme
+    assert not any(line.lstrip().startswith("|") for line in readme.splitlines())

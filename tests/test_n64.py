@@ -145,8 +145,10 @@ def test_n64_end_to_end(n64_tree: Tree) -> None:
     assert entry["code"]["exact"] == 32 and entry["hash"]["match"] is True
     assert entry["hash"]["algorithm"] == "sha1" and entry["hash"]["expected"] == n64_tree.digest
     readme = (root / "README.md").read_text()
-    assert "<!-- progress -->" in readme and "1 of 4 functions" in readme
-    assert "rebuilds to SHA-1" in readme
+    assert "<!-- progress -->" in readme
+    assert "functions [█████▒▒▒▒▒░░░░░░░░░░]  25.00% (~50.00%)  1 of 4" in readme
+    assert f"us (NSYE, North America). SHA256 `{entry['sha256']}`" in readme
+    assert '<img src="docs/overview-us.svg" width="720">' in readme
     assert not any(line.lstrip().startswith("|") for line in readme.splitlines())
     assert (root / "docs" / "overview-us.svg").read_text().startswith("<svg")
     doc = json.loads((root / "docs" / "map-us.json").read_text())

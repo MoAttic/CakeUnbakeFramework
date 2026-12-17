@@ -149,6 +149,17 @@ def cmd_cache(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_helpers(args: argparse.Namespace) -> int:
+    resources = (Path(__file__).resolve().parent / "resources").resolve()
+    if args.cc_cache:
+        print(resources / "cc_cache.py")
+    elif args.cc_front:
+        print(resources / "cc_front.sh")
+    else:
+        print(resources / "make")
+    return 0
+
+
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="cakeunbake", description=__doc__)
     top.add_argument("--version", action="version", version=__version__)
@@ -217,6 +228,12 @@ def parser() -> argparse.ArgumentParser:
     c = sub.add_parser("cache", help="the content cache")
     c.add_argument("action", choices=("stats", "clear"))
     c.set_defaults(run=cmd_cache)
+
+    h = sub.add_parser("helpers", help="print the path to the installed build helpers")
+    hg = h.add_mutually_exclusive_group()
+    hg.add_argument("--cc-cache", action="store_true", help="print the path to cc_cache.py")
+    hg.add_argument("--cc-front", action="store_true", help="print the path to cc_front.sh")
+    h.set_defaults(run=cmd_helpers)
     return top
 
 

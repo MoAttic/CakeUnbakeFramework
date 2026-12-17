@@ -14,6 +14,7 @@ columns, and the report reads them the same way.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -32,14 +33,24 @@ ROWS, CELLS = 12, 180
 STATES = ("exact", "fuzzy", "unmatched")
 
 
-def bar(fraction: float, width: int = 20) -> str:
-    filled = int(fraction * width)
-    return "█" * filled + "░" * (width - filled)
+def _floor_pct(part: int, total: int) -> float:
+    return (10000 * int(part) // int(total)) / 100 if total else 0.0
 
 
-def row(label: str, width: int, part: int, total: int, unit: str) -> str:
-    fraction = part / total if total else 0.0
-    return f"{label.ljust(width)}[{bar(fraction)}] {100 * fraction:6.2f}%  {part:,} of {total:,} {unit}"
+def bar(exact: int, reach: int, total: int, width: int = 20) -> str:
+    percent = _floor_pct(exact, total)
+    fuzzy = _floor_pct(reach, total)
+    solid = max(0, min(width, int(percent // (100 / width))))
+    partial = max(0, min(width - solid, int(fuzzy // (100 / width)) - solid))
+    return "█" * solid + "▒" * partial + "░" * (width - solid - partial)
+
+
+def row(label: str, width: int, exact: int, reach: int, total: int, unit: str = "") -> str:
+    percent = _floor_pct(exact, total)
+    fuzzy = _floor_pct(reach, total)
+    suffix = f" (~{fuzzy:.2f}%)" if fuzzy != percent else ""
+    tail = f" {unit}" if unit else ""
+    return f"{label.ljust(width)} [{bar(exact, reach, total)}]  {percent:5.2f}%{suffix}  {exact:,} of {total:,}{tail}"
 
 
 @dataclass(frozen=True)
@@ -141,8 +152,14 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
     data_total = sum(b - a for a, b in data_spans)
     data_done = sum(b - a for a, b in data_exact)
     units = read_units(project.version_dir(version.name))
+    facts = dict(version.facts)
+    sha256 = facts.get("sha256") or hashlib.sha256(program.data).hexdigest()
+    cart_id = str(header.get("game_id", version.name))
+    cartridge_id = facts.get("cartridge_id") or str(header.get("game_id", "")) or cart_id
+    region = facts.get("region") or str(header.get("country", ""))
+    description = facts.get("description", "")
     cart: dict[str, Any] = {
-        "id": str(header.get("game_id", version.name)),
+        "id": cart_id,
         "version": version.name,
         **({"kind": plugin.report_kind} if plugin.report_kind else {}),
         "rom_size": len(program.data),
@@ -152,6 +169,10 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
         "blobs": {"decoded": 0, "total": max(0, len(program.data) - head - code_total - data_total)},
         "header": header,
         "image": plugin.image_name(version, program),
+        "sha256": sha256,
+        "cartridge_id": cartridge_id,
+        "region": region,
+        "description": description,
         "hash": {
             "algorithm": plugin.hash_algorithm,
             "expected": verdict.get("expected", version.hash),
@@ -400,32 +421,72 @@ def svg(size: int, spans: dict[str, list[tuple[int, int]]]) -> str:
     return "\n".join(out) + "\n"
 
 
+def _format_description(text: str) -> str:
+    cleaned = text.strip()
+    if not cleaned or not cleaned.strip("."):
+        return ""
+    return f" {cleaned.rstrip('.')}."
+
+
 def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
-    def done(e: dict[str, Any]) -> int:
-        return int(e["code"]["exact"]) + int(e["data"]["exact"])
+    del plugin
 
-    def whole(e: dict[str, Any]) -> int:
-        return int(e["code"]["total"]) + int(e["data"]["total"])
+    def exact_bytes(e: dict[str, Any]) -> int:
+        return int(e["code"]["exact"]) + int(e["data"]["exact"]) + int(e["blobs"]["decoded"])
 
-    labels = ["all", *(e["version"] for e in carts)]
-    width = max(len(x) for x in labels) + 2
-    top = [row("all", width, sum(done(e) for e in carts), sum(whole(e) for e in carts), "bytes exact")]
-    top += [row(e["version"], width, done(e), whole(e), "bytes exact") for e in carts]
+    def reach_bytes(e: dict[str, Any]) -> int:
+        return exact_bytes(e) + int(e["code"]["fuzzy"]) + int(e["data"]["fuzzy"])
+
+    def total_bytes(e: dict[str, Any]) -> int:
+        return int(e["rom_size"])
+
+    labels = ("all", *(str(e["version"]) for e in carts))
+    width = max(len(x) for x in labels) + 1
+    top = [
+        row(
+            "all",
+            width,
+            sum(exact_bytes(e) for e in carts),
+            sum(reach_bytes(e) for e in carts),
+            sum(total_bytes(e) for e in carts),
+            "bytes",
+        )
+    ]
+    top += [row(str(e["version"]), width, exact_bytes(e), reach_bytes(e), total_bytes(e), "bytes") for e in carts]
     block = [START, "<pre>" + "<br>".join(f"<code>{t}</code>" for t in top) + "</pre>"]
-    for e in carts:
-        f = e["functions"]
-        lines = [row(state, 11, n, int(f["total"]), "functions") for state, n in _states(f)]
-        lines.append(row("code", 11, int(e["code"]["exact"]), int(e["code"]["total"]), "bytes exact"))
-        lines.append(row("data", 11, int(e["data"]["exact"]), int(e["data"]["total"]), "bytes exact"))
-        algorithm = str(e["hash"]["algorithm"]).upper().replace("SHA", "SHA-")
-        proof = "rebuilds to" if e["hash"]["match"] else "does not yet rebuild to"
+    if project.map_version:
+        image = f'<img src="docs/overview-{project.map_version}.svg" width="720">'
+        if project.map_link:
+            href = project.map_link
+            if project.map_repo and "#" not in href:
+                href = f"{href}#{project.map_repo}-{project.map_version}"
+            overview = f'<a href="{href}">{image}</a>'
+        else:
+            overview = image
         block.append("")
-        block.append(f"{e['version']} ({plugin.title}) {proof} {algorithm} `{e['hash']['expected']}`")
+        block.append(overview)
+    for e in carts:
+        ver = str(e["version"])
+        header_info = e.get("header", {})
+        cart_id = str(e.get("cartridge_id") or header_info.get("game_id") or e.get("id") or "")
+        region = str(e.get("region") or header_info.get("country") or "")
+        details = ", ".join(part for part in (cart_id, region) if part)
+        desc = _format_description(str(e.get("description", "")))
+        sha256 = str(e.get("sha256") or e.get("hash", {}).get("expected", ""))
+        head = f"{ver} ({details})." if details else f"{ver}."
+        code = e["code"]
+        data = e["data"]
+        funcs = e["functions"]
+        blobs = e["blobs"]
+        lines = [
+            row("code", 9, int(code["exact"]), int(code["exact"]) + int(code["fuzzy"]), int(code["total"])),
+            row("data", 9, int(data["exact"]), int(data["exact"]) + int(data["fuzzy"]), int(data["total"])),
+            row("functions", 9, int(funcs["exact"]), int(funcs["exact"]) + int(funcs["fuzzy"]), int(funcs["total"])),
+            row("blobs", 9, int(blobs["decoded"]), int(blobs["decoded"]), int(blobs["total"])),
+        ]
+        block.append("")
+        block.append(f"{head}{desc} SHA256 `{sha256}`")
         block.append("<pre>" + "<br>".join(f"<code>{t}</code>" for t in lines) + "</pre>")
-    block.append("")
-    block.append(
-        f'<img src="docs/overview-{project.map_version}.svg" width="720" alt="byte map of {project.map_version}">'
-    )
     block.append(END)
     return "\n".join(block)
 

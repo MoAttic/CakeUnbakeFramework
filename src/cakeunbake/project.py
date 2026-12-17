@@ -85,6 +85,8 @@ class Project:
     runner: tuple[str, ...] = ()
     readme: Path | None = None
     map_version: str = ""
+    map_link: str = ""
+    map_repo: str = ""
     title: str = ""
     proof: tuple[str, ...] = ()
 
@@ -203,6 +205,8 @@ def load(root: Path) -> Project:
         runner=tuple(shlex.split(env_runner)) if env_runner else _strings(host.get("runner"), "host.runner"),
         readme=(root / str(report["readme"])) if "readme" in report else root / "README.md",
         map_version=str(report.get("map_version", versions[0].name)),
+        map_link=str(report.get("map_link", "")),
+        map_repo=str(report.get("map_repo", "")),
         title=str(head.get("title", head.get("name", root.name))),
         proof=_strings(data.get("proof", {}).get("command"), "proof.command"),
     )

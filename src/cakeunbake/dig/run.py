@@ -26,13 +26,12 @@ from cakeunbake.dig.base import (
 from cakeunbake.dig.header import Header
 from cakeunbake.dig.language import language_of
 from cakeunbake.dig.mdebug import Mdebug
-from cakeunbake.dig.psyq import PsyqLnk, PsyqSym
 from cakeunbake.dig.stabs import Stabs
 from cakeunbake.dig.strings import Strings
 from cakeunbake.dig.symtab import ElfSymtab
 
-CORE_READERS: tuple[type[Reader], ...] = (Header, ElfSymtab, Mdebug, Stabs, PsyqSym, PsyqLnk, Strings)
-PRIORITY = ("mdebug", "elf_symtab", "psyq_sym", "stabs", "psyq_lnk", "strings")
+CORE_READERS: tuple[type[Reader], ...] = (Header, ElfSymtab, Mdebug, Stabs, Strings)
+PRIORITY = ("mdebug", "elf_symtab", "stabs", "strings")
 PROCEDURES_FILE = "procedures.tsv"
 PROCEDURE_COLUMNS = ("name", "address", "size", "unit", "evidence")
 

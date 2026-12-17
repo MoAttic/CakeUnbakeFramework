@@ -11,7 +11,6 @@ from cakeunbake.binary.elf import Elf
 from cakeunbake.dig.base import Absent, DigInput
 from cakeunbake.dig.mdebug import Mdebug, read_mdebug
 from cakeunbake.dig.proposal import case_of, pick, write_proposal
-from cakeunbake.dig.psyq import DecodeError, PsyqLnk, PsyqSym, lnk_records, parse_sym, scan
 from cakeunbake.dig.run import dig
 from cakeunbake.dig.stabs import Stabs
 from cakeunbake.dig.strings import classify, runs
@@ -65,40 +64,6 @@ def test_stabs_units_and_functions() -> None:
     assert found.procedures[0].name == "MicroA" and found.procedures[0].size == 0x40
     with pytest.raises(Absent):
         Stabs().read(DigInput(ps2, ps2_program()))
-
-
-def test_psyq_sym_file_and_fragment_scan(tmp_path: Path) -> None:
-    records = [
-        synth.sym_symbol(0x80001000, "gWorld"),
-        synth.sym_file_record(0x80000400, "src/a.c"),
-        synth.sym_function(0x80000400, "src/a.c", "ThingA"),
-        synth.sym_function_end(0x80000410),
-        synth.sym_function(0x80000420, "src/a.c", "ThingB"),
-        synth.sym_struct("Actor", [("pos", 12), ("hp", 4)]),
-    ]
-    data = synth.sym_file(records)
-    rows = parse_sym(data)
-    assert [r["kind"] for r in rows][:3] == ["symbol", "file", "function"]
-    path = tmp_path / "game.sym"
-    path.write_bytes(data)
-    found = PsyqSym().read(DigInput(n64, sym=[path]))
-    assert [(p.name, p.size) for p in found.procedures] == [("ThingA", 0x20), ("ThingB", 0xBE0)]
-    assert any(f.kind == "type" and f.name == "Actor" for f in found.finds)
-    assert found.units[0].path == "src/a.c"
-    image = bytes(64) + b"".join(records[1:4]) + bytes(64)
-    assert [r["name"] for r in scan(image) if r["kind"] == "function"] == ["ThingA"]
-    with pytest.raises(DecodeError):
-        parse_sym(b"XYZ" + bytes(8))
-
-
-def test_psyq_lnk(tmp_path: Path) -> None:
-    path = tmp_path / "a.obj"
-    path.write_bytes(synth.lnk_object("C:\\game\\a.c", [("ThingA", 0), ("ThingB", 0x20)]))
-    kinds = [k for k, _ in lnk_records(path.read_bytes())]
-    assert kinds == ["section", "file", "xdef", "xdef", "code", "end"]
-    found = PsyqLnk().read(DigInput(ps2, lnk=[path]))
-    assert {f.name for f in found.finds if f.kind == "symbol"} == {"ThingA", "ThingB"}
-    assert found.units[0].path == "C:\\game\\a.c" and found.units[0].state == "open"
 
 
 def test_ps2_dig_writes_deterministic_tables(tmp_path: Path) -> None:

@@ -1,13 +1,8 @@
 from __future__ import annotations
 
-import shutil
-import struct
-import subprocess
-
 import pytest
 import synth
 
-from cakeunbake.binary.asm import AsmError, assemble
 from cakeunbake.binary.elf import Elf, ElfError
 from cakeunbake.binary.iso9660 import Iso9660, IsoError
 from cakeunbake.binary.mips import (
@@ -132,52 +127,6 @@ def test_mask_and_similarity() -> None:
     assert similarity(a, a, False) == 1.0
     assert 0.5 < similarity(a, b, False) < 1.0
     assert similarity(a, b"", False) == 0.0
-
-
-def test_data_assembler_round_trip() -> None:
-    text = """
-    /* block comment */
-    .section .rodata
-    start:
-        .word 0x12345678, 5   # two words
-        .half 0x1234
-        .byte 1, 2
-        .align 3
-        .asciz "hi\\n"
-        .space 3, 0xff
-        .align 2
-    tail: .word start
-    """
-    out = assemble(text, little=False, bases={".rodata": 0x8000})
-    data = out.section(".rodata")
-    assert data[:8] == struct.pack(">II", 0x12345678, 5)
-    assert data[8:12] == b"\x12\x34\x01\x02"
-    assert data[16:20] == b"hi\n\0"
-    assert data[20:23] == b"\xff\xff\xff"
-    assert out.labels["tail"] == (".rodata", 24)
-    assert data[24:28] == struct.pack(">I", 0x8000)
-
-
-def test_data_assembler_refuses_instructions_and_unknowns() -> None:
-    with pytest.raises(AsmError, match="instruction addiu"):
-        assemble("addiu $sp, $sp, -8\n", True)
-    with pytest.raises(AsmError, match=r"directive \.incbin"):
-        assemble('.incbin "x"\n', True)
-    with pytest.raises(AsmError, match="defined twice"):
-        assemble("a:\na:\n", True)
-    with pytest.raises(AsmError, match="not a number"):
-        assemble(".word missing\n", True)
-
-
-@pytest.mark.skipif(shutil.which("mips-linux-gnu-as") is None, reason="no GNU MIPS assembler on this host")
-def test_data_assembler_agrees_with_gnu_as(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    text = '.section .text\n.word 0x27BDFFE8, 0x03E00008\n.half 7\n.byte 1\n.align 2\n.ascii "ab"\n.space 2\n'
-    (tmp_path / "a.s").write_text(text)
-    subprocess.run(["mips-linux-gnu-as", "-EB", "-o", str(tmp_path / "a.o"), str(tmp_path / "a.s")], check=True)
-    obj = Elf.parse((tmp_path / "a.o").read_bytes())
-    section = obj.section(".text")
-    assert section is not None
-    assert obj.section_bytes(section) == assemble(text, little=False).section(".text")
 
 
 def test_iso_reads_files_and_raw_sectors() -> None:

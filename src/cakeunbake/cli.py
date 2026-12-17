@@ -1,6 +1,6 @@
 """cakeunbake: one command for every phase of a C, C++ and assembly reverse engineering tree.
 
-Phase 0: dig, proposal. Phase 1: map, split, build, verify, report. Phase 2: recipe. Phase 3: lint, phase.
+Phase 0: dig, proposal. Phase 1: verify, report. Phase 2: recipe. Phase 3: lint, phase.
 """
 
 from __future__ import annotations
@@ -12,15 +12,12 @@ from pathlib import Path
 
 from cakeunbake import __version__, pipeline
 from cakeunbake import plugin as plugins
-from cakeunbake.binary.asm import AsmError
-from cakeunbake.cache import Store
 from cakeunbake.dig.base import DigInput
 from cakeunbake.dig.proposal import write_proposal
 from cakeunbake.dig.run import dig
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import phases
 from cakeunbake.host import HostError
-from cakeunbake.phase1.build import BuildError
 from cakeunbake.phase1.load import load_program
 from cakeunbake.plugin import PluginError
 from cakeunbake.project import Project, ProjectError, Version, find_root, load
@@ -53,13 +50,13 @@ def cmd_dig(args: argparse.Namespace) -> int:
             raise ProjectError("a dig of a lone dump needs --plugin and --out")
         chosen = plugins.load(args.plugin)
         version = Version(name="dump", dump=Path(args.dump), program=args.program or "")
-        given = DigInput(chosen, load_program(chosen, version), list(args.sym), list(args.lnk))
+        given = DigInput(chosen, load_program(chosen, version))
         _say(dig(given, Path(args.out)))
         return 0
     project = _project(args)
     chosen = plugins.load(project.plugin)
     for v in project.version(args.version):
-        given = DigInput(chosen, load_program(chosen, v), list(args.sym), list(args.lnk))
+        given = DigInput(chosen, load_program(chosen, v))
         _say([f"dig {v.name}:", *dig(given, pipeline.dig_dir(project, v.name))])
     return 0
 
@@ -80,14 +77,7 @@ def _phase1(step: str) -> Handler:
     def run(args: argparse.Namespace) -> int:
         project = _project(args)
         chosen = plugins.load(project.plugin)
-        if step == "map":
-            _say(pipeline.run_map(project, chosen, args.version))
-        elif step == "split":
-            _say(pipeline.run_split(project, chosen, args.version))
-        elif step == "build":
-            for result in pipeline.run_build(project, chosen, args.version):
-                _say(result.lines())
-        elif step == "verify":
+        if step == "verify":
             verdicts = pipeline.run_verify(project, chosen, args.version)
             _say([v.line() for v in verdicts])
             return 0 if all(v.match for v in verdicts) else 1
@@ -138,28 +128,6 @@ def cmd_phase(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_cache(args: argparse.Namespace) -> int:
-    store = Store.for_project(_project(args).state_dir)
-    if args.action == "clear":
-        store.clear()
-        print(f"cache cleared: {store.root}")
-    else:
-        stats = store.stats()
-        print(f"cache {store.root}: {stats.entries} entries, {stats.bytes} bytes")
-    return 0
-
-
-def cmd_helpers(args: argparse.Namespace) -> int:
-    resources = (Path(__file__).resolve().parent / "resources").resolve()
-    if args.cc_cache:
-        print(resources / "cc_cache.py")
-    elif args.cc_front:
-        print(resources / "cc_front.sh")
-    else:
-        print(resources / "make")
-    return 0
-
-
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="cakeunbake", description=__doc__)
     top.add_argument("--version", action="version", version=__version__)
@@ -174,8 +142,6 @@ def parser() -> argparse.ArgumentParser:
     d.add_argument("--plugin", help="the plugin of a lone dump")
     d.add_argument("--program", help="the program to read inside a disc")
     d.add_argument("--out", help="the folder a lone dig writes")
-    d.add_argument("--sym", action="append", default=[], help="a Psy-Q SYM file")
-    d.add_argument("--lnk", action="append", default=[], help="a Psy-Q LNK object")
     d.set_defaults(run=cmd_dig)
 
     p = sub.add_parser("proposal", help="phase 0: propose the source coding scheme from a dig")
@@ -186,9 +152,6 @@ def parser() -> argparse.ArgumentParser:
     p.set_defaults(run=cmd_proposal)
 
     for step, text in (
-        ("map", "phase 1: map every function boundary and source file"),
-        ("split", "phase 1: write the generated assembly of every unit"),
-        ("build", "phase 1: rebuild every image and judge every function"),
         ("verify", "phase 1: check every image against its hash of record"),
         ("report", "phase 1: write progress.json, the maps, the overviews and the README block"),
     ):
@@ -225,15 +188,6 @@ def parser() -> argparse.ArgumentParser:
     ph.add_argument("--require", type=int, help="fail unless every phase up to this one is done")
     ph.set_defaults(run=cmd_phase)
 
-    c = sub.add_parser("cache", help="the content cache")
-    c.add_argument("action", choices=("stats", "clear"))
-    c.set_defaults(run=cmd_cache)
-
-    h = sub.add_parser("helpers", help="print the path to the installed build helpers")
-    hg = h.add_mutually_exclusive_group()
-    hg.add_argument("--cc-cache", action="store_true", help="print the path to cc_cache.py")
-    hg.add_argument("--cc-front", action="store_true", help="print the path to cc_front.sh")
-    h.set_defaults(run=cmd_helpers)
     return top
 
 
@@ -242,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         code: int = args.run(args)
         return code
-    except (ProjectError, PluginError, BuildError, RecipeError, HostError, AsmError, FileNotFoundError) as error:
+    except (ProjectError, PluginError, RecipeError, HostError, FileNotFoundError) as error:
         print(f"cakeunbake: {error}", file=sys.stderr)
         return 1
 

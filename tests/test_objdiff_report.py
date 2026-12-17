@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from conftest import Tree
+from conftest import Tree, seed_n64_build, seed_n64_map
 
 from cakeunbake.cli import main
 from cakeunbake.phase1.report import UnitFunction, build_objdiff_report
@@ -51,7 +51,9 @@ def test_build_objdiff_report_schema_v2() -> None:
 
 def test_report_command_writes_objdiff_file(n64_tree: Tree) -> None:
     root = n64_tree.root
-    for step in ("map", "split", "build", "verify", "report"):
+    seed_n64_map(n64_tree)
+    seed_n64_build(n64_tree)
+    for step in ("verify", "report"):
         assert main(["--project", str(root), step]) == 0
     path = root / "docs" / "report-us.json"
     assert path.is_file()

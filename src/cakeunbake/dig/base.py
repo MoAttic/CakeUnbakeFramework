@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
@@ -84,8 +83,6 @@ class Found:
 class DigInput:
     plugin: Plugin
     program: Program | None = None
-    sym: list[Path] = field(default_factory=list)
-    lnk: list[Path] = field(default_factory=list)
 
 
 class Reader(Protocol):

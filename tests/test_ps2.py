@@ -1,4 +1,4 @@
-"""The PS2 plugin end to end on a synthetic disc: dig, map, split, build with data placement, verify, report."""
+"""The PS2 plugin on a synthetic disc: dig, verify and report."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import synth
-from conftest import PS2_RODATA, PS2_TEXT, Tree, ps2_elf
+from conftest import PS2_TEXT, Tree, ps2_elf, seed_ps2_build, seed_ps2_map
 
 from cakeunbake import tsv
 from cakeunbake.cli import main
@@ -82,26 +82,14 @@ def test_ps2_end_to_end(ps2_tree: Tree) -> None:
     assert run(ps2_tree, "dig") == 0
     finds = tsv.read(root / ".cakeunbake" / "dig" / "us" / "table1-finds.tsv")
     assert any(f["kind"] == "container file" and f["name"] == "SYSTEM.CNF" for f in finds)
-    assert run(ps2_tree, "map") == 0
-    units = [u for u in tsv.read(root / "versions" / "us" / "units.tsv") if u["kind"] == "code"]
-    assert [(u["path"], u["start"], u["end"]) for u in units] == [
-        ("main.c", "0x00100000", "0x00100030"),
-        ("lib/sce/libgraph.c", "0x00100030", "0x00100040"),
-    ]
-    symbols = {s["name"]: s for s in tsv.read(root / "versions" / "us" / "symbols.tsv")}
-    assert symbols["GameInit"]["size"] == "16" and symbols["GameInit"]["unit"] == "main.c"
-    assert symbols["gCounter"]["kind"] == "data"
-
+    seed_ps2_map(ps2_tree)
+    seed_ps2_build(ps2_tree)
     (root / "src").mkdir()
     (root / "include").mkdir()
     (root / "src" / "main.c").write_text(MAIN_C)
     (root / "include" / "main.h").write_text(MAIN_H)
-    for step in ("split", "build", "verify", "report"):
+    for step in ("verify", "report"):
         assert run(ps2_tree, step) == 0, step
-    states = {f["name"]: f["state"] for f in tsv.read(root / "build" / "us" / "functions.tsv")}
-    assert states == {"main": "exact", "GameInit": "exact", "sceGsSync": "unmatched"}
-    assert json.loads((root / "build" / "us" / "data-exact.json").read_text()) == [[PS2_RODATA, PS2_RODATA + 8]]
-    assert (root / "build" / "us" / "SLUS_000.01").read_bytes() == ps2_elf()
     entry = json.loads((root / "progress.json").read_text())["carts"][0]
     assert entry["functions"]["exact"] == 2 and entry["data"]["exact"] == 8
     assert entry["hash"] == {
@@ -111,28 +99,3 @@ def test_ps2_end_to_end(ps2_tree: Tree) -> None:
         "match": True,
     }
     assert run(ps2_tree, "lint") == 0
-
-
-def test_a_wrong_rodata_counts_no_data(ps2_tree: Tree) -> None:
-    root = ps2_tree.root
-    for step in ("dig", "map", "split"):
-        assert run(ps2_tree, step) == 0
-    (root / "src").mkdir()
-    (root / "src" / "main.c").write_text(MAIN_C.replace("48656c6c6f000000", "576f726c64000000"))
-    assert run(ps2_tree, "build") == 0
-    assert run(ps2_tree, "verify") == 0
-    states = {f["name"]: f["state"] for f in tsv.read(root / "build" / "us" / "functions.tsv")}
-    assert states["GameInit"] == "exact"
-    assert json.loads((root / "build" / "us" / "data-exact.json").read_text()) == []
-
-
-def test_unresolved_references_never_count_exact(ps2_tree: Tree) -> None:
-    root = ps2_tree.root
-    for step in ("dig", "map", "split"):
-        assert run(ps2_tree, step) == 0
-    (root / "src").mkdir()
-    (root / "src" / "main.c").write_text(MAIN_C.replace("R_MIPS_26 GameInit", "R_MIPS_26 NoSuchThing"))
-    assert run(ps2_tree, "build") == 0
-    rows = {f["name"]: f for f in tsv.read(root / "build" / "us" / "functions.tsv")}
-    assert rows["main"]["state"] == "fuzzy" and rows["main"]["reason"] == "bytes differ; unresolved NoSuchThing"
-    assert run(ps2_tree, "verify") == 0

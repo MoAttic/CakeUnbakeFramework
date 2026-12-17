@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Tree
+from conftest import Tree, seed_n64_build, seed_n64_map, seed_proof, seed_ps2_build, seed_ps2_map
 from test_guard import write
 from test_n64 import PLAYER_C, PLAYER_H
 from test_n64 import run as run_n64
@@ -29,12 +29,10 @@ from cakeunbake.project import ProjectError, load
 from cakeunbake.recipe.run import apply_all, renameproof
 from cakeunbake.recipe.steps import Step, append
 
-SRC = Path(__file__).resolve().parent.parent / "src"
-
 
 def mapped(tree: Tree) -> None:
-    for step in ("dig", "map", "split"):
-        assert run_n64(tree, step) == 0, step
+    assert run_n64(tree, "dig") == 0
+    seed_n64_map(tree)
 
 
 def rewrite_columns(path: Path, columns: list[str], fill: dict[str, Any]) -> None:
@@ -163,7 +161,8 @@ def test_the_n64_report_passes_the_site_reader(n64_tree: Tree) -> None:
     root = n64_tree.root
     write(root, "src/game/player.c", PLAYER_C)
     write(root, "include/game/player.h", PLAYER_H)
-    for step in ("build", "verify", "report"):
+    seed_n64_build(n64_tree)
+    for step in ("verify", "report"):
         assert run_n64(n64_tree, step) == 0, step
     progress = json.loads((root / "progress.json").read_text())
     site_progress(progress)
@@ -183,11 +182,12 @@ def test_the_n64_report_passes_the_site_reader(n64_tree: Tree) -> None:
 
 def test_the_ps2_report_passes_the_site_reader(ps2_tree: Tree) -> None:
     root = ps2_tree.root
-    for step in ("dig", "map"):
-        assert run_n64(ps2_tree, step) == 0
+    assert run_n64(ps2_tree, "dig") == 0
+    seed_ps2_map(ps2_tree)
+    seed_ps2_build(ps2_tree)
     write(root, "src/main.c", MAIN_C)
     write(root, "include/main.h", MAIN_H)
-    for step in ("split", "build", "verify", "report"):
+    for step in ("verify", "report"):
         assert run_n64(ps2_tree, step) == 0, step
     progress = json.loads((root / "progress.json").read_text())
     site_progress(progress)
@@ -204,8 +204,9 @@ def test_the_ps2_report_refuses_a_version_without_country(ps2_tree: Tree, capsys
     root = ps2_tree.root
     toml = root / "cakeunbake.toml"
     toml.write_text(toml.read_text().replace('country = "North America"\n', ""))
-    for step in ("dig", "map", "split", "build"):
-        assert run_n64(ps2_tree, step) == 0
+    assert run_n64(ps2_tree, "dig") == 0
+    seed_ps2_map(ps2_tree)
+    seed_ps2_build(ps2_tree)
     capsys.readouterr()
     assert run_n64(ps2_tree, "report") == 1
     assert "version us: country is required; set country in its [[version]] table" in capsys.readouterr().err
@@ -286,19 +287,6 @@ def test_an_unknown_budget_key_is_refused_by_name() -> None:
 
 # The rename proof through a tree's own build.
 
-OWN_BUILD = f"""import sys
-sys.path.insert(0, {str(SRC)!r})
-from pathlib import Path
-from cakeunbake.cli import main
-log = Path("build") / "own-build.log"
-log.parent.mkdir(exist_ok=True)
-with log.open("a") as handle:
-    handle.write("built\\n")
-for step in ("split", "build"):
-    if main(["--project", ".", step]) != 0:
-        sys.exit(1)
-"""
-
 
 def own_build(root: Path, script: str) -> None:
     write(root, "tools/own_build.py", script)
@@ -309,9 +297,9 @@ def own_build(root: Path, script: str) -> None:
 def test_renameproof_runs_the_tree_own_build(n64_tree: Tree) -> None:
     mapped(n64_tree)
     root = n64_tree.root
-    own_build(root, OWN_BUILD)
+    seed_proof(n64_tree)
     project = load(root)
-    assert project.proof == (sys.executable, "tools/own_build.py")
+    assert project.proof == (sys.executable, "tools/own_build.py", str(n64_tree.dump), "us.z64")
     append(root / "recipes" / "main.toml", Step("name", {"from": "func_80000420", "to": "PlayerHelper"}))
     lines = renameproof(project, n64, root / "recipes" / "main.toml")
     assert lines[-1].startswith("renameproof us: ") and "unchanged" in lines[-1]
@@ -322,7 +310,7 @@ def test_renameproof_runs_the_tree_own_build(n64_tree: Tree) -> None:
 def test_renameproof_refuses_an_own_build_that_writes_no_image(n64_tree: Tree) -> None:
     mapped(n64_tree)
     root = n64_tree.root
-    assert run_n64(n64_tree, "build") == 0
+    seed_n64_build(n64_tree)
     assert (root / "build" / "us" / "us.z64").is_file()
     own_build(root, "print('nothing built')\n")
     append(root / "recipes" / "main.toml", Step("name", {"from": "func_80000420", "to": "PlayerHelper"}))

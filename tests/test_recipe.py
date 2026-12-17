@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conftest import Tree
+from conftest import Tree, seed_n64_map, seed_proof
 from test_n64 import PLAYER_C, PLAYER_H, run
 
 from cakeunbake import tsv
@@ -14,8 +14,8 @@ from cakeunbake.recipe.steps import load as load_recipe
 
 
 def mapped(tree: Tree) -> None:
-    for step in ("dig", "map", "split"):
-        assert run(tree, step) == 0
+    assert run(tree, "dig") == 0
+    seed_n64_map(tree)
 
 
 def test_rename_tokens_skip_literals() -> None:
@@ -86,6 +86,7 @@ def test_blocked_steps_refuse(n64_tree: Tree) -> None:
 
 def test_renameproof_puts_every_file_back_when_bytes_change(n64_tree: Tree) -> None:
     mapped(n64_tree)
+    seed_proof(n64_tree)
     root = n64_tree.root
     assert run(n64_tree, "recipe", "name", "func_80000400", "PlayerUpdate") == 0
     assert run(n64_tree, "recipe", "name", "func_80000420", "PlayerHelper") == 0
@@ -93,11 +94,19 @@ def test_renameproof_puts_every_file_back_when_bytes_change(n64_tree: Tree) -> N
     assert run(n64_tree, "recipe", "renameproof") == 0
     (root / "src" / "game").mkdir(parents=True)
     (root / "src" / "game" / "player.c").write_text(PLAYER_C)
-    assert run(n64_tree, "build") == 0
     before = (root / "src" / "game" / "player.c").read_text()
     units_before = (root / "versions" / "us" / "units.tsv").read_text()
-    assert run(n64_tree, "recipe", "type", "PlayerUpdate", "Other") == 0
+    symbols_before = (root / "versions" / "us" / "symbols.tsv").read_text()
+    assert run(n64_tree, "recipe", "name", "PlayerUpdate", "BadName") == 0
     assert run(n64_tree, "recipe", "renameproof") == 1
     assert (root / "src" / "game" / "player.c").read_text() == before
     assert (root / "versions" / "us" / "units.tsv").read_text() == units_before
+    assert (root / "versions" / "us" / "symbols.tsv").read_text() == symbols_before
     assert run(n64_tree, "recipe", "status") == 0
+
+
+def test_renameproof_without_a_proof_command_is_named(n64_tree: Tree, capsys: pytest.CaptureFixture[str]) -> None:
+    mapped(n64_tree)
+    assert run(n64_tree, "recipe", "name", "func_80000400", "PlayerUpdate") == 0
+    assert run(n64_tree, "recipe", "renameproof") == 1
+    assert "set [proof] command" in capsys.readouterr().err

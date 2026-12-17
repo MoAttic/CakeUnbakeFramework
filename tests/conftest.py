@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -13,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import synth
 
-FAKECC = Path(__file__).resolve().parent / "fakecc.py"
+from cakeunbake import tsv
+from cakeunbake.phase1.model import FUNCTION_COLUMNS, Symbol, Unit, write_symbols, write_units
+
 README = """# Synthetic
 
 A tree the tests build.
@@ -38,16 +41,6 @@ def n64_code() -> bytes:
     return synth.pack(words, little=False)
 
 
-def psyq_fragment() -> bytes:
-    return b"".join(
-        [
-            synth.sym_file_record(0x80000430, "src/game/enemy.c"),
-            synth.sym_function(0x80000430, "src/game/enemy.c", "EnemyThink"),
-            synth.sym_function_end(0x8000043C),
-        ]
-    )
-
-
 def n64_data() -> bytes:
     strings = [
         b"src/game/player.c\0",
@@ -59,7 +52,7 @@ def n64_data() -> bytes:
     for s in strings:
         body += s
         body += bytes(-len(body) % 4)
-    body += bytes(8) + psyq_fragment()
+    body += bytes(8)
     body += bytes(-len(body) % 16)
     return bytes(body)
 
@@ -69,7 +62,7 @@ def n64_rom() -> bytes:
 
 
 def toolchain_lines(family: str) -> list[str]:
-    return ["[toolchain]", f'family = "{family}"', f'cc = ["{sys.executable}", "{FAKECC}"]', ""]
+    return ["[toolchain]", f'family = "{family}"', 'cc = ["cc"]', ""]
 
 
 @pytest.fixture
@@ -199,3 +192,121 @@ def ps2_tree(tmp_path: Path) -> Tree:
     (root / "cakeunbake.toml").write_text("\n".join(lines) + "\n")
     (root / "README.md").write_text(README)
     return Tree(root, dump, digest)
+
+
+# What a tree's own map and build leave behind: the tests write these files, the framework only reads them.
+
+
+def seed_n64_map(tree: Tree) -> None:
+    """versions/us/units.tsv and symbols.tsv of the synthetic cartridge: one unmapped code unit and three regions."""
+    folder = tree.root / "versions" / "us"
+    folder.mkdir(parents=True, exist_ok=True)
+    data_end = N64_DATA_BASE + len(n64_rom()) - 0x1050
+    write_units(
+        folder,
+        [
+            Unit("unmapped/main_80000400.s", "main", 0x80000400, 0x80000450, "code"),
+            Unit("data/header.s", "header", 0xB0000000, 0xB0000040, "data"),
+            Unit("data/boot.s", "boot", 0xA4000040, 0xA4001000, "data"),
+            Unit("data/rodata.s", "rodata", N64_DATA_BASE, data_end, "data"),
+        ],
+    )
+    unit = "unmapped/main_80000400.s"
+    write_symbols(
+        folder,
+        [
+            Symbol("func_80000400", 0x80000400, 32, "func", unit),
+            Symbol("func_80000420", 0x80000420, 12, "func", unit),
+            Symbol("EnemyThink", 0x80000430, 12, "func", unit),
+            Symbol("func_80000440", 0x80000440, 12, "func", unit),
+        ],
+    )
+
+
+def seed_ps2_map(tree: Tree) -> None:
+    folder = tree.root / "versions" / "us"
+    folder.mkdir(parents=True, exist_ok=True)
+    write_units(
+        folder,
+        [
+            Unit("main.c", ".text", PS2_TEXT, PS2_TEXT + 0x30, "code"),
+            Unit("lib/sce/libgraph.c", ".text", PS2_TEXT + 0x30, PS2_TEXT + 0x40, "code"),
+            Unit("data/rodata.s", ".rodata", PS2_RODATA, PS2_RODATA + 0x40, "data"),
+            Unit("data/data.s", ".data", PS2_DATA, PS2_DATA + 0x10, "data"),
+        ],
+    )
+    write_symbols(
+        folder,
+        [
+            Symbol("main", PS2_TEXT, 32, "func", "main.c"),
+            Symbol("GameInit", PS2_TEXT + 0x20, 16, "func", "main.c"),
+            Symbol("sceGsSync", PS2_TEXT + 0x30, 12, "func", "lib/sce/libgraph.c"),
+            Symbol("gCounter", PS2_DATA, 16, "data", "data/data.s"),
+        ],
+    )
+
+
+Row = tuple[str, int, int, str, str, float, str]
+
+
+def seed_build(tree: Tree, image_name: str, image: bytes, rows: list[Row], data_exact: list[list[int]]) -> None:
+    """build/us/<image>, functions.tsv and data-exact.json as a tree's own build writes them."""
+    folder = tree.root / "build" / "us"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / image_name).write_bytes(image)
+    tsv.write(
+        folder / "functions.tsv",
+        FUNCTION_COLUMNS,
+        [(n, f"0x{a:08x}", size, unit, state, f"{score:.3f}", src, "") for n, a, size, unit, state, score, src in rows],
+    )
+    (folder / "data-exact.json").write_text(json.dumps(data_exact) + "\n", encoding="utf-8")
+
+
+N64_UNMATCHED: list[Row] = [
+    ("func_80000400", 0x80000400, 32, "unmapped/main_80000400.s", "unmatched", 0.0, ""),
+    ("func_80000420", 0x80000420, 12, "unmapped/main_80000400.s", "unmatched", 0.0, ""),
+    ("EnemyThink", 0x80000430, 12, "unmapped/main_80000400.s", "unmatched", 0.0, ""),
+    ("func_80000440", 0x80000440, 12, "unmapped/main_80000400.s", "unmatched", 0.0, ""),
+]
+PS2_ROWS: list[Row] = [
+    ("main", PS2_TEXT, 32, "main.c", "exact", 1.0, "src/main.c"),
+    ("GameInit", PS2_TEXT + 0x20, 16, "main.c", "exact", 1.0, "src/main.c"),
+    ("sceGsSync", PS2_TEXT + 0x30, 12, "lib/sce/libgraph.c", "unmatched", 0.0, ""),
+]
+
+
+def seed_n64_build(tree: Tree, rows: list[Row] | None = None) -> None:
+    seed_build(tree, "us.z64", n64_rom(), rows or N64_UNMATCHED, [])
+
+
+def seed_ps2_build(tree: Tree) -> None:
+    seed_build(tree, "SLUS_000.01", ps2_elf(), PS2_ROWS, [[PS2_RODATA, PS2_RODATA + 8]])
+
+
+PROOF_SCRIPT = """import sys
+from pathlib import Path
+
+source, name = sys.argv[1], sys.argv[2]
+data = bytearray(Path(source).read_bytes())
+if "BadName" in Path("versions/us/symbols.tsv").read_text():
+    data[0x1000] ^= 1
+out = Path("build/us")
+out.mkdir(parents=True, exist_ok=True)
+(out / name).write_bytes(bytes(data))
+(out / "functions.tsv").write_text(
+    "name\\taddress\\tsize\\tunit\\tstate\\tscore\\tsource\\treason\\n"
+    "func_80000400\\t0x80000400\\t32\\tgame/player.c\\texact\\t1.000\\tsrc/game/player.c\\t\\n"
+)
+(out / "data-exact.json").write_text("[]\\n")
+with Path("build/own-build.log").open("a") as log:
+    log.write("built\\n")
+"""
+
+
+def seed_proof(tree: Tree) -> None:
+    """A `[proof] command` that writes the cartridge back, but a wrong image once a symbol is named BadName."""
+    tools = tree.root / "tools"
+    tools.mkdir(exist_ok=True)
+    (tools / "own_build.py").write_text(PROOF_SCRIPT)
+    with open(tree.root / "cakeunbake.toml", "a") as handle:
+        handle.write(f'\n[proof]\ncommand = ["{sys.executable}", "tools/own_build.py", "{tree.dump}", "us.z64"]\n')

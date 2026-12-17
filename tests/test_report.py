@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from conftest import Tree
+from conftest import Tree, seed_n64_build, seed_n64_map
 from test_n64 import PLAYER_C, PLAYER_H
 from test_n64 import run as run_n64
 
@@ -190,13 +190,14 @@ def test_project_report_fields_and_measure_facts(n64_tree: Tree) -> None:
     assert project.map_link == "https://example.org/map/"
     assert project.map_repo == "synth"
 
-    for step in ("dig", "map", "split"):
-        assert run_n64(n64_tree, step) == 0
+    assert run_n64(n64_tree, "dig") == 0
+    seed_n64_map(n64_tree)
+    seed_n64_build(n64_tree)
     (root / "src" / "game").mkdir(parents=True)
     (root / "include" / "game").mkdir(parents=True)
     (root / "src" / "game" / "player.c").write_text(PLAYER_C)
     (root / "include" / "game" / "player.h").write_text(PLAYER_H)
-    for step in ("build", "verify", "report"):
+    for step in ("verify", "report"):
         assert run_n64(n64_tree, step) == 0
 
     expected_sha256 = hashlib.sha256(n64_tree.dump.read_bytes()).hexdigest()

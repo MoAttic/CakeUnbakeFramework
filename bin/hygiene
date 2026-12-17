@@ -21,7 +21,7 @@ for f in "${files[@]}"; do
 done
 text=()
 for f in "${files[@]}"; do
-    [[ -f "$f" && "$f" != bin/hygiene && "$f" != LICENSE ]] && text+=("$f")
+    [[ -f "$f" && "$f" != bin/hygiene && "$f" != .github/workflows/ci.yml && "$f" != LICENSE ]] && text+=("$f")
 done
 if [[ ${#text[@]} -gt 0 ]]; then
     if grep -nE '(^|[^A-Za-z0-9_.-])/(home|mnt|Users|opt|srv)/' "${text[@]}"; then

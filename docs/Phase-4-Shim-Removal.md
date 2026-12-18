@@ -14,7 +14,7 @@ Some console compatibility components are preservation features, not temporary s
 
 Different consoles face very different shader compilation profiles when translating console drawing commands to modern GPUs:
 
-- **N64 (RDP 2-cycle Color Combiner):** The N64 Reality Display Processor exposes a large 2-cycle combinatorial mux (`(A - B) * C + D` across color and alpha, combined with geometry mode, blender, fog, and alpha-compare state). Display-list shims such as Fast3D compile a distinct GPU shader program lazily the first time each state tuple appears. Any newly encountered explosion, muzzle flash, particle, or split-screen HUD pass triggers synchronous shader compilation stutter.
+- **N64 (RDP 2-cycle Color Combiner):** The N64 Reality Display Processor exposes a large 2-cycle combinatorial mux (`(A - B) * C + D` across color and alpha, combined with geometry mode, blender, fog, and alpha-compare state). Display-list shims such as Fast3D compile a distinct GPU shader program lazily the first time each state tuple appears. Any newly met explosion, flash, particle, or split-screen HUD pass stutters on synchronous compilation.
   - **Pre-Wave mitigation (1.0 launch window):** Do not rip out the display-list shim during a 1.0 stabilization window. Prewarm the observed shader set from census recordings at startup, or route unseen states through a small uber-shader fallback, so gameplay hits target framerates without risking visual regressions across maps and split-screen modes.
   - **Phase 4 Wave B permanent fix:** Replace `gSP` / `gDP` display-list emission with native renderer passes backed by a small fixed material set (for example modulate, untextured, texture-only, decal, and sky/effect passes) compiled once at startup. Eliminating arbitrary N64 combiner permutations permanently removes shader compile stutter.
 - **PS2 (Graphics Synthesizer):** PS2 GS has no programmable 2-cycle combiner mux. Draw state reduces to four fixed texture functions (`TFX`: modulate, decal, highlight, highlight2), RGB vs RGBA toggle (`TCC`), Gouraud or flat shading, fog, alpha test, CLUT palette lookup, and fixed alpha blending.
@@ -59,8 +59,15 @@ Track every remaining console API symbol in a monotonic deprecation ledger (open
 - Delete guest RDRAM / TLB virtual address windows, Win32 placeholder reservations, and signal-handler register fault shims in favor of typed 64-bit native structs.
 - Unlocks deterministic state snapshots for client/server rollback netcode, zero-shim WebAssembly browser builds, and sandboxed Quake 3-style modding.
 
-## Mapping CakeUnbakeFramework Phases to Port Roadmaps
+## Two Clean Code Milestones
 
-- **CUF Phases 0 and 1 -> Port Gate 1 (Recomp Unlocked):** Maps to a port roadmap's Recompilation and Installers milestone (playable native binary over a hardware shim).
-- **CUF Phases 2 and 3 -> Port Gate 2 (Exact Native Port Cutover):** Maps to a port roadmap's 1.0 Native Port milestone (recreated, byte-exact source running cleanly across all regional releases).
-- **CUF Phase 4 (Waves A through D):** Maps to a port roadmap's Hardware Shim Removal, high-framerate performance overhaul, Client/Server Rollback Netcode, WebAssembly support, and Sandboxed Modding milestones while permanently preserving console save interoperability.
+Both land in the Pre-Wave, before Wave A, because every wave check, replay and rollback leans on them.
+
+- **Seedable random seam:** Find every use of the game random generator and route it through one deterministic, seedable module. A test or replay pins the seed and gets identical draws, so a problem spot replays on demand. Draw counts are visible to tests.
+- **One timing module:** Unify frame rate caps, pacing, sleeps, menu periods, and frame unlock for menus and gameplay in one Quake 3 style module. It runs on a pure integer clock with a fake clock for tests, and no path keeps its own timer.
+
+## Mapping Phases to Port Roadmaps
+
+- **Phases 0 and 1 -> Port Gate 1:** Recompilation and Installers milestone.
+- **Phases 2 and 3 -> Port Gate 2:** 1.0 Native Port milestone, byte-exact across regional releases.
+- **Phase 4 (Waves A through D):** Hardware Shim Removal, high-framerate overhaul, Rollback Netcode, WebAssembly, and Sandboxed Modding milestones, with console save interoperability kept.

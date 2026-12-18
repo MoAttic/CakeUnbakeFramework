@@ -4,12 +4,13 @@ CakeUnbakeFramework enforces five vertical phases from binary extraction to zero
 
 Documentation is a **continuous track starting in Phase 0 and iterating through every phase** under `docs/` (plain Markdown plus D2 diagrams mirrored one way to GitHub Wiki). Phase 4 leans directly on that accumulated quirk and subsystem documentation when removing console shims and overhauling original code.
 
-## Two Clean Code Milestones
+## Clean Code Milestones
 
-Every port reaches both before Phase 4 Wave A. Phases 0 through 3 record the evidence (where each generator and timer lives), and Phase 4 lands the code.
+Every port reaches all three before Phase 4 Wave A. Phases 0 through 3 record the evidence (where each generator, timer, and projection matrix lives), and Phase 4 lands the code.
 
 - **Seedable random seam:** One deterministic, seedable module owns every draw of the game random generator, so automated tests pin a seed and replay a problem spot exactly.
-- **One timing module:** One Quake 3 style module owns frame rate caps, pacing, sleeps, menu periods, and frame unlock for menus and gameplay, with a fake clock for tests.
+- **One timing module:** One Quake 3 style module owns frame rate caps, pacing, sleeps, menu periods, and decoupled frame rate unlock for menus and gameplay, with a fake clock for tests.
+- **Interpolation and Hor plus widescreen unlock:** Presentation interpolates camera and transform poses between fixed simulation ticks so display rate runs free of tick rate, while projection widens horizontally with output aspect (Hor plus) and custom FOV without stretching 4:3, keeping vertical view fixed and HUD/menus in a 4:3 safe area.
 
 ## Phase 0: Dig and Evidence
 

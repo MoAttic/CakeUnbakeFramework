@@ -1,6 +1,6 @@
 """cakeunbake: one command for every phase of a C, C++ and assembly reverse engineering tree.
 
-Phase 0 hints: dig, proposal. Phase 1 map: verify, report. Phase 2 recreate: recipe, lint. Phase 3 proof: verify,
+Phase 0 hints: dig, proposal, blobs. Phase 1 map: verify, report. Phase 2 recreate: recipe, lint. Phase 3 proof: verify,
 phase. Phase 4 port: phase, with the Recomp and Exact Native Port gates.
 """
 
@@ -20,6 +20,7 @@ from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.host import HostError
+from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
 from cakeunbake.phase1.load import load_program
 from cakeunbake.plugin import PluginError
 from cakeunbake.project import Project, ProjectError, Version, find_root, load
@@ -124,6 +125,27 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 1 if report.errors or failures else 0
 
 
+def cmd_blobs(args: argparse.Namespace) -> int:
+    """Phase 0: check that the blob table maps every byte of each image, or write the one the regions give."""
+    project = _project(args)
+    plugin = plugins.load(project.plugin)
+    status = 0
+    for version in project.version(args.version):
+        program = load_program(plugin, version)
+        folder = project.version_dir(version.name)
+        if args.write:
+            write_blobs(folder, derive_blobs(program))
+        blobs = read_blobs(folder)
+        coverage = blob_coverage(blobs, len(program.data))
+        expected = version.hash or plugin.digest(program.data)
+        same = plugin.digest(roundtrip(program.data, blobs)) == expected
+        problems = coverage.problems() + ([] if same else ["the spans do not hash back to the hash of record"])
+        _say([f"blobs {version.name}: {coverage.covered} of {len(program.data)} bytes in {len(blobs)} spans"])
+        _say([f"  {p}" for p in problems])
+        status = status or (1 if problems else 0)
+    return status
+
+
 def cmd_phase(args: argparse.Namespace) -> int:
     project = _project(args)
     recipes = sorted((project.root / "recipes").glob("*.toml")) if (project.root / "recipes").is_dir() else []
@@ -197,6 +219,11 @@ def parser() -> argparse.ArgumentParser:
         help="also fail when a function touched since REF gains any smell, whatever guard.budget holds",
     )
     lnt.set_defaults(run=cmd_lint)
+
+    bl = sub.add_parser("blobs", help="phase 0: every byte of the image in one named span")
+    bl.add_argument("--version", dest="version", help="one version of the project")
+    bl.add_argument("--write", action="store_true", help="write versions/<v>/blobs.tsv from the regions of the dump")
+    bl.set_defaults(run=cmd_blobs)
 
     ph = sub.add_parser("phase", help="phase 4: where the tree stands in every phase, and the port gates")
     ph.add_argument("--require", type=int, help="fail unless every phase up to this one is done")

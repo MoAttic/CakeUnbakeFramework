@@ -4,11 +4,11 @@ docs_track: "Continuous Documentation Track (Starts in Phase 0 -> Phase 4)\nCano
   shape: page
 }
 
-phase0: "Phase 0: Dig and Evidence\nHeaders, strings, symbols, scheme hints\nStart docs/: binary map & toolchain provenance\nGate: every release binary dug" {
+phase0: "Phase 0: Dig and Evidence\nHeaders, strings, symbols, scheme hints\nStart docs/: binary map & toolchain provenance\n100% blob mapping: contiguous named spans, 0 gaps, hash roundtrip\nAsset and media blobs stay here until Phase 3\nGate: every release binary dug and every blob table whole" {
   shape: rectangle
 }
 
-phase1: "Phase 1: Map and 100% Compilable Baseline\nAll units mapped, 0 unmapped bytes\nGate: 100% functions + 100% code bytes in C (fuzzy or exact)\nRatchet active: zero new smells + zero rejiggle organic headers\nIterate docs/: module boundaries & ABI quirks" {
+phase1: "Phase 1: Map and 100% Compilable Baseline\nAll units mapped, 0 unmapped bytes\nProgram data units (data, rodata, sdata, bss) tracked beside code units\nGate: 100% functions + 100% code bytes in C (fuzzy or exact)\nRatchet active: zero new smells + zero rejiggle organic headers\nIterate docs/: module boundaries & ABI quirks" {
   shape: rectangle
 }
 

@@ -15,11 +15,15 @@ Every port reaches both before Phase 4 Wave A. Phases 0 through 3 record the evi
 
 - Extract headers, strings, symbols, debug records, and coding scheme proposals from every supported release binary.
 - **Docs (started here):** Record binary layout, compiler and toolchain provenance, segment map, and initial D2 architecture overview under `docs/`.
-- Exit gate: every declared version has dig tables 1 and 2 generated.
+- **100% blob mapping:** `versions/<v>/blobs.tsv` lists the image as contiguous named spans by file offset (`name`, `start`, `end`, `kind`). Every byte sits in exactly one span: no gap, no overlap, no unnamed span. Put back together, the spans hash to the hash of record. `cakeunbake blobs --write` starts the table from the regions of the dump, and `cakeunbake blobs` checks it.
+- External media and asset blobs (kinds `asset` and `media`) stay Phase 0 spans until Phase 3 decodes them. They are never program data.
+- A verify receipt must carry a match verdict. With a blob table it must say the rebuild matches.
+- Exit gate: every declared version has dig tables 1 and 2 generated, and every version that keeps a blob table maps 100% of its bytes and hashes back.
 
 ## Phase 1: Map and 100% Compilable Baseline
 
 - Map every code and data unit across every version with zero unmapped bytes.
+- Track program data units (`data`, `rodata`, `sdata`, `bss`) next to the code units: none unmapped, every data symbol in a mapped unit, and with a blob table every data byte of the loaded regions covered by a data unit. Asset and media spans are cut out of that total.
 - Compile C or C++ source (fuzzy or exact) for every function until **100% of functions and 100% of code bytes** build cleanly.
 - Touched code ratchet (`cakeunbake lint --diff`) activates from the first commit: legacy repo budgets burn down gradually, while newly edited functions introduce zero new smells.
 - **Docs (iterated):** Document module boundaries, memory map, call flows, and early console/ABI quirks uncovered while bringing Recomp online.

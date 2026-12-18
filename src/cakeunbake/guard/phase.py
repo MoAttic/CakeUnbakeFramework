@@ -1,9 +1,13 @@
 """The phase command: where a tree stands in the five vertical phases, read from its files.
 
-- Phase 0 hints: every version has a dig with table one and table two.
+- Phase 0 hints: every version has a dig with table one and table two. A version that keeps `blobs.tsv` maps every
+  byte of the image: contiguous named spans with no gap, no overlap and no unnamed span, which hash back to the hash
+  of record. A verify receipt must carry a match verdict, and with a blob table it must say the rebuild matches.
+  Asset and media blobs live here until Phase 3.
 - Phase 1 map: every version has a map and no unit is unmapped. One hundred percent of the functions and one
-  hundred percent of the code bytes compile as fuzzy or exact C. This phase unlocks Recomp, and the gate refuses
-  partial code.
+  hundred percent of the code bytes compile as fuzzy or exact C. The program data units (data, rodata, sdata, bss)
+  are tracked next to the code units: none unmapped, every data symbol in a mapped unit, and with a blob table the
+  data bytes of the loaded regions all covered. This phase unlocks Recomp, and the gate refuses partial code.
 - Phase 2 recreate: the source is recreated. No recipe step is pending. There is no raw address filename, no
   placeholder name, no decompiler temporary, no raw pointer offset, no local pad struct stub, no unit extern, no
   pad field access, no unit without its owning header include, no duplicate type across headers and no lint
@@ -18,17 +22,27 @@ A phase is done only when the phases before it are done.
 
 from __future__ import annotations
 
-import json
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
 from cakeunbake.guard.cheats import raw_file_name
 from cakeunbake.guard.lint import lint
+from cakeunbake.phase1.coverage import (
+    BlobCheck,
+    blobs_path,
+    check_blobs,
+    data_coverage,
+    external_spans,
+    load_if_dumped,
+    read_blobs,
+    receipt_match,
+)
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_symbols, read_table, read_units
 from cakeunbake.pipeline import dig_dir
-from cakeunbake.plugin import Plugin
-from cakeunbake.project import Project
+from cakeunbake.plugin import Plugin, PluginError
+from cakeunbake.program import Program
+from cakeunbake.project import Project, Version
 from cakeunbake.recipe.steps import load, status
 
 NAMES = ("hints", "map", "recreate", "proof", "port")
@@ -67,16 +81,73 @@ def _pct(part: int, total: int) -> float:
     return 100.0 * part / total if total else 0.0
 
 
+def _blob_detail(checks: list[BlobCheck]) -> str:
+    """The blob tables a tree keeps: bytes mapped of the image, then every problem by version."""
+    tables = [c for c in checks if c.tracked]
+    text = ""
+    if tables:
+        known = [c.size for c in tables if c.size is not None]
+        total = f"{sum(known)}" if len(known) == len(tables) else "an unknown number of"
+        text += f", {len(tables)} blob tables map {sum(c.covered for c in tables)} of {total} bytes"
+    for c in checks:
+        text += "".join(f", {c.version} {p}" for p in c.problems)
+    return text
+
+
+def _data_detail(units: int, unmapped: int, unplaced: int, mapped: int, total: int) -> str:
+    """The program data next to the code: units, unmapped ones, data symbols with no unit, and the data bytes of the
+    loaded regions the units cover once the tree keeps a blob table."""
+    text = f"{units} data units, {unmapped} unmapped, {unplaced} data symbols with no unit"
+    if total:
+        text += f", {_pct(mapped, total):.2f}% of {total} data bytes mapped"
+    return text
+
+
 def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseState]:
     versions = [v.name for v in project.versions]
     dug = [v for v in versions if (dig_dir(project, v) / "table2-files.tsv").is_file()]
-    out = [PhaseState(0, "hints", len(dug) == len(versions), f"{len(dug)} of {len(versions)} versions dug")]
+    programs: dict[str, Program | None] = {}
+
+    def program_of(version: Version) -> Program | None:
+        if version.name not in programs:
+            try:
+                programs[version.name] = load_if_dumped(plugin, version)
+            except (ValueError, OSError, PluginError):
+                programs[version.name] = None
+        return programs[version.name]
+
+    tracked_versions = {v.name for v in project.versions if blobs_path(project.version_dir(v.name)).is_file()}
+    checks = [
+        check_blobs(project, plugin, v, program_of(v) if v.name in tracked_versions else None) for v in project.versions
+    ]
+    by_name = {v.name: v for v in project.versions}
+    out = [
+        PhaseState(
+            0,
+            "hints",
+            len(dug) == len(versions) and all(c.ok for c in checks),
+            f"{len(dug)} of {len(versions)} versions dug" + _blob_detail(checks),
+        )
+    ]
 
     mapped = unmapped = functions = compiled = 0
     code_total = code_compiled = exact = raw_units = 0
     placeholder_symbols = 0
+    data_units = data_unmapped = data_unplaced = data_gaps = 0
+    data_mapped = data_total = 0
     for v in versions:
         units = read_units(project.version_dir(v))
+        symbols = read_symbols(project.version_dir(v))
+        strict = v in tracked_versions
+        external = external_spans(read_blobs(project.version_dir(v))) if strict else []
+        coverage = data_coverage(units, symbols, program_of(by_name[v]) if strict else None, strict, external)
+        data_units += coverage.units
+        data_unmapped += coverage.unmapped
+        data_unplaced += coverage.unplaced_symbols
+        if coverage.total is not None and coverage.mapped is not None:
+            data_mapped += coverage.mapped
+            data_total += coverage.total
+            data_gaps += coverage.total - coverage.mapped
         if units:
             mapped += 1
         unmapped += sum(1 for u in units if u.path.startswith("unmapped/"))
@@ -103,10 +174,13 @@ def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseS
             and functions > 0
             and compiled == functions
             and code_total > 0
-            and code_compiled == code_total,
+            and code_compiled == code_total
+            and data_unplaced == 0
+            and data_gaps == 0,
             f"{mapped} of {len(versions)} versions mapped, {unmapped} unmapped units, "
             f"{_pct(compiled, functions):.2f}% of {functions} functions and "
-            f"{_pct(code_compiled, code_total):.2f}% of {code_total} code bytes compile as fuzzy or exact C",
+            f"{_pct(code_compiled, code_total):.2f}% of {code_total} code bytes compile as fuzzy or exact C, "
+            + _data_detail(data_units, data_unmapped, data_unplaced, data_mapped, data_total),
         )
     )
 
@@ -132,7 +206,7 @@ def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseS
     matched = 0
     for v in versions:
         verdict_path = project.build / v / "verify.json"
-        if verdict_path.is_file() and json.loads(verdict_path.read_text()).get("match"):
+        if verdict_path.is_file() and receipt_match(verdict_path):
             matched += 1
     cheats = sum(1 for f in report.findings if f.rule.startswith(("cheat.", "budget.cheat.")))
     out.append(

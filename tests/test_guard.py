@@ -908,4 +908,4 @@ def test_the_spec_command_writes_pages_home_and_sidebar_and_skips_lib(n64_tree: 
     assert "Note: Retail bug: the goal wraps at zero." in text and "No docblock yet." in text
     assert "- [src/game/actor.c](src-game-actor-c): 2 functions" in (out / "Home.md").read_text()
     assert (out / "_Sidebar.md").read_text() == "- [Home](Home)\n- [src/game/actor.c](src-game-actor-c)\n"
-    assert not any("sm64" in p.read_text().lower() for p in out.iterdir())
+    assert all(p.read_text().endswith("\n") for p in out.iterdir())

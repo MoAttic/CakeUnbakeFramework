@@ -19,12 +19,12 @@ from cakeunbake.dig.run import dig
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
-from cakeunbake.guard.spec import write_spec
+from cakeunbake.guard.spec import project_sources, standalone_sources, write_pages
 from cakeunbake.host import HostError
 from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
 from cakeunbake.phase1.load import load_program
 from cakeunbake.plugin import PluginError
-from cakeunbake.project import Project, ProjectError, Version, find_root, load
+from cakeunbake.project import FILE_NAME, Project, ProjectError, Version, find_root, load
 from cakeunbake.recipe.run import apply_all, renameproof, status_lines
 from cakeunbake.recipe.steps import DEFAULT_RECIPE, RecipeError, Step, append
 
@@ -128,8 +128,18 @@ def cmd_lint(args: argparse.Namespace) -> int:
 
 def cmd_spec(args: argparse.Namespace) -> int:
     """Write Markdown spec pages from the docblocks of the game code."""
-    project = _project(args)
-    _say(write_spec(project, Path(args.out).resolve() if args.out else project.root / "spec"))
+    root = Path(args.project).resolve() if args.project else None
+    if root is None:
+        try:
+            root = find_root(Path.cwd())
+        except ProjectError:
+            root = Path.cwd().resolve()
+    source = (root / args.source).resolve() if args.source else None
+    if (root / FILE_NAME).is_file() and source is None:
+        sources = project_sources(load(root))
+    else:
+        sources = standalone_sources(root, source)
+    _say(write_pages(root, sources, Path(args.out).resolve() if args.out else root / "spec"))
     return 0
 
 
@@ -230,6 +240,7 @@ def parser() -> argparse.ArgumentParser:
 
     sc = sub.add_parser("spec", help="Markdown spec pages, Home.md and _Sidebar.md from the code docblocks")
     sc.add_argument("--out", metavar="DIR", help="the folder to write, spec under the project by default")
+    sc.add_argument("--source", metavar="DIR", help="the code folder, src or Source under the project by default")
     sc.set_defaults(run=cmd_spec)
 
     bl = sub.add_parser("blobs", help="phase 0: every byte of the image in one named span")

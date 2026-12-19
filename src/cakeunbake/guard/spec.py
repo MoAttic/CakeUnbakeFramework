@@ -13,8 +13,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from cakeunbake.guard.lint import PARAM_TAG, doc_parts, docblock, is_library_path, tracked_sources
-from cakeunbake.guard.source import definitions, strip
+from cakeunbake.guard.source import definitions, language, strip
 from cakeunbake.project import Project
+
+SKIPPED_DIRS = frozenset({"lib", "sdk", "Sdk"})
+SOURCE_DIRS = ("src", "Source")
 
 
 @dataclass
@@ -74,14 +77,37 @@ def page(rel: str, found: list[Entry]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def project_sources(project: Project) -> list[Path]:
+    """The units a `cakeunbake.toml` project names, minus its `lib/` code."""
+    return [p for p in tracked_sources(project) if not is_library_path(project, p)]
+
+
+def standalone_sources(root: Path, source: Path | None = None) -> list[Path]:
+    """The units of a decomp with no `cakeunbake.toml`: `source`, else `src/` or `Source/` under `root`.
+
+    Any folder named `lib`, `sdk` or `Sdk` is skipped, which also covers `src/sdk/`.
+    """
+    base = source if source is not None else next((root / d for d in SOURCE_DIRS if (root / d).is_dir()), None)
+    if base is None or not base.is_dir():
+        return []
+    return [
+        p
+        for p in sorted(base.rglob("*"))
+        if p.is_file() and language(p.name) and not SKIPPED_DIRS & set(p.relative_to(base).parts[:-1])
+    ]
+
+
 def write_spec(project: Project, out: Path) -> list[str]:
+    """Write the pages of a `cakeunbake.toml` project into `out`."""
+    return write_pages(project.root, project_sources(project), out)
+
+
+def write_pages(root: Path, sources: list[Path], out: Path) -> list[str]:
     """Write the pages, `Home.md` and `_Sidebar.md` into `out`. Returns one report line per page."""
     out.mkdir(parents=True, exist_ok=True)
     pages: list[tuple[str, str, list[Entry]]] = []
-    for path in tracked_sources(project):
-        if is_library_path(project, path):
-            continue
-        rel = os.path.relpath(path, project.root)
+    for path in sources:
+        rel = os.path.relpath(path, root)
         found = entries(path.read_text(encoding="utf-8", errors="replace"))
         if found:
             pages.append((slug(rel), rel, found))

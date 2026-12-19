@@ -909,3 +909,34 @@ def test_the_spec_command_writes_pages_home_and_sidebar_and_skips_lib(n64_tree: 
     assert "- [src/game/actor.c](src-game-actor-c): 2 functions" in (out / "Home.md").read_text()
     assert (out / "_Sidebar.md").read_text() == "- [Home](Home)\n- [src/game/actor.c](src-game-actor-c)\n"
     assert all(p.read_text().endswith("\n") for p in out.iterdir())
+
+
+def standalone_tree(tmp_path: Path, folder: str) -> Path:
+    root = tmp_path / "decomp"
+    write(root, f"{folder}/game/actor.c", SPEC_C, docs=False)
+    write(root, f"{folder}/sdk/os.c", "void osBare(void) {\n}\n", docs=False)
+    write(root, f"{folder}/lib/ultra.c", "void libBare(void) {\n}\n", docs=False)
+    write(root, "Sdk/top.c", "void topBare(void) {\n}\n", docs=False)
+    return root
+
+
+@pytest.mark.parametrize("folder", ["src", "Source"])
+def test_spec_works_without_a_project_file_and_skips_sdk_and_lib(tmp_path: Path, folder: str) -> None:
+    root = standalone_tree(tmp_path, folder)
+    out = tmp_path / "wiki"
+    assert not (root / "cakeunbake.toml").exists()
+    assert main(["--project", str(root), "spec", "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.iterdir()) == sorted(["Home.md", "_Sidebar.md", f"{folder}-game-actor-c.md"])
+    assert f"- [{folder}/game/actor.c]" in (out / "Home.md").read_text()
+
+
+def test_spec_source_option_names_the_folder_and_nested_src_sdk_is_skipped(tmp_path: Path) -> None:
+    root = tmp_path / "decomp"
+    write(root, "code/a.c", SPEC_C, docs=False)
+    write(root, "src/sdk/b.c", SPEC_C, docs=False)
+    out = tmp_path / "wiki"
+    assert main(["--project", str(root), "spec", "--source", "code", "--out", str(out)]) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["Home.md", "_Sidebar.md", "code-a-c.md"]
+    out2 = tmp_path / "wiki2"
+    assert main(["--project", str(root), "spec", "--out", str(out2)]) == 0
+    assert sorted(p.name for p in out2.iterdir()) == ["Home.md", "_Sidebar.md"]

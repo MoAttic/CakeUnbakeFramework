@@ -57,14 +57,14 @@ Track every remaining console API symbol in a monotonic deprecation ledger (open
 - Replace cartridge or disc DMA with a layered native pack virtual filesystem in `code/qcommon/` (base extracted assets plus loose and `.pk3` / `.zip` mod overrides, zero raw ROM offsets or endian swapping at runtime).
 - Replace cooperative guest threads, virtual clocks, and VI / VBlank interrupt shims with one deterministic native fixed-timestep `SV_Frame` / `CL_Frame` loop decoupled from display refresh rate.
 - Delete guest RDRAM / TLB virtual address windows, Win32 placeholder reservations, and signal-handler register fault shims in favor of typed 64-bit native structs.
-- Unlocks deterministic state snapshots for client/server rollback netcode, zero-shim WebAssembly browser builds, and sandboxed Quake 3-style modding.
+- Unlocks deterministic state snapshots for client/server rollback netcode, zero-shim WebAssembly browser builds, and sandboxed modding.
 
 ## Two Clean Code Milestones
 
 Both land in the Pre-Wave, before Wave A, because every wave check, replay and rollback leans on them.
 
 - **Seedable random seam:** Find every use of the game random generator and route it through one deterministic, seedable module. A test or replay pins the seed and gets identical draws, so a problem spot replays on demand. Draw counts are visible to tests.
-- **One timing module:** Unify frame rate caps, pacing, sleeps, menu periods, and frame unlock for menus and gameplay in one Quake 3 style module. It runs on a pure integer clock with a fake clock for tests, and no path keeps its own timer.
+- **One timing module:** Unify frame rate caps, pacing, sleeps, menu periods, and frame unlock for menus and gameplay in one CakeUnbakeFramework module. It runs on a pure integer clock with a fake clock for tests, and no path keeps its own timer.
 
 ## Mapping Phases to Port Roadmaps
 

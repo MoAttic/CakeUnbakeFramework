@@ -2,3 +2,7 @@
 - [Vertical Phases](Phases)
 - [Phase 4 Shim Removal](Phase-4-Shim-Removal)
 - [Organic Headers](Organic-Headers)
+- [Native UI and GFX](Native-UI-GFX)
+- [Standalone Decomp](Standalone-Decomp)
+- [README Generator](README-Generator)
+- [Javadoc Style](Javadoc-Style)

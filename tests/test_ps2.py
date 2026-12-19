@@ -19,6 +19,10 @@ MAIN_C = """#include "main.h"
 
 // fakecc: func main 27BDFFE8 AFBF0014 0C000000 00000000 8FBF0014 27BD0018 03E00008 00000000
 // fakecc: reloc main 8 R_MIPS_26 GameInit
+/**
+ * Starts the game.
+ * @return the exit status
+ */
 int main(void) {
     GameInit();
     return 0;
@@ -28,6 +32,9 @@ int main(void) {
 // fakecc: reloc GameInit 0 R_MIPS_HI16 section:.rodata
 // fakecc: reloc GameInit 4 R_MIPS_LO16 section:.rodata
 // fakecc: section .rodata 48656c6c6f000000
+/**
+ * Prints the greeting.
+ */
 void GameInit(void) {
     Print("Hello");
 }

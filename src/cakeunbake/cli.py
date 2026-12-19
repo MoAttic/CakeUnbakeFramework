@@ -19,6 +19,7 @@ from cakeunbake.dig.run import dig
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
+from cakeunbake.guard.spec import write_spec
 from cakeunbake.host import HostError
 from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
 from cakeunbake.phase1.load import load_program
@@ -125,6 +126,13 @@ def cmd_lint(args: argparse.Namespace) -> int:
     return 1 if report.errors or failures else 0
 
 
+def cmd_spec(args: argparse.Namespace) -> int:
+    """Write Markdown spec pages from the docblocks of the game code."""
+    project = _project(args)
+    _say(write_spec(project, Path(args.out).resolve() if args.out else project.root / "spec"))
+    return 0
+
+
 def cmd_blobs(args: argparse.Namespace) -> int:
     """Phase 0: check that the blob table maps every byte of each image, or write the one the regions give."""
     project = _project(args)
@@ -219,6 +227,10 @@ def parser() -> argparse.ArgumentParser:
         help="also fail when a function touched since REF gains any smell, whatever guard.budget holds",
     )
     lnt.set_defaults(run=cmd_lint)
+
+    sc = sub.add_parser("spec", help="Markdown spec pages, Home.md and _Sidebar.md from the code docblocks")
+    sc.add_argument("--out", metavar="DIR", help="the folder to write, spec under the project by default")
+    sc.set_defaults(run=cmd_spec)
 
     bl = sub.add_parser("blobs", help="phase 0: every byte of the image in one named span")
     bl.add_argument("--version", dest="version", help="one version of the project")

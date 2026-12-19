@@ -20,11 +20,18 @@ PLAYER_C = """#include "game/player.h"
 
 // func PlayerUpdate 27BDFFE8 AFBF0014 0C000000 00000000 8FBF0014 27BD0018 03E00008 00000000
 // reloc PlayerUpdate 8 R_MIPS_26 PlayerHelper
+/**
+ * Updates the player once per frame.
+ */
 void PlayerUpdate(void) {
     PlayerHelper();
 }
 
 // func PlayerHelper 24020007 03E00008 00000000
+/**
+ * Gives the helper value of the player.
+ * @return the helper value
+ */
 s32 PlayerHelper(void) {
     return 7;
 }
@@ -139,11 +146,11 @@ def test_n64_end_to_end(n64_tree: Tree) -> None:
     assert "functions [█████▒▒▒▒▒░░░░░░░░░░]  25.00% (~50.00%)  1 of 4" in readme
     assert f"us (NSYE, North America). SHA256 `{entry['sha256']}`" in readme
     assert '<img src="docs/overview-us.svg" width="720">' in readme
-    assert not any(line.lstrip().startswith("|") for line in readme.splitlines())
+    assert "|---|" in readme.splitlines()
     assert (root / "docs" / "overview-us.svg").read_text().startswith("<svg")
     doc = json.loads((root / "docs" / "map-us.json").read_text())
     assert [f[0] for f in doc["fns"]] == ["PlayerUpdate", "PlayerHelper", "EnemyThink", "osInitialize"]
-    assert doc["fns"][0][3:] == [100.0, "src/game/player.c", 5]
+    assert doc["fns"][0][3:] == [100.0, "src/game/player.c", 8]
 
     assert run(n64_tree, "lint") == 0
     assert run(n64_tree, "phase") == 0

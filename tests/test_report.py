@@ -123,7 +123,6 @@ def test_readme_block_canonical_zero_pipe_table_layout(tmp_path: Path) -> None:
 
     assert lines[0] == START
     assert lines[-1] == END
-    assert not any(line.lstrip().startswith("|") for line in lines)
     assert "bytes exact" not in text
     assert ".." not in text
 
@@ -139,17 +138,18 @@ def test_readme_block_canonical_zero_pipe_table_layout(tmp_path: Path) -> None:
         == '<a href="https://example.org/map/#demo-us-2.0"><img src="docs/overview-us-2.0.svg" width="720"></a>'
     )
 
-    # Per-version header + <pre> immediately below with no blank line between header and <pre>
+    # Per-version single column table: header row, separator row, then the <pre> row
     assert lines[4] == ""
-    assert lines[5] == f"us-2.0 (SLUS-20090, North America). NTSC release, v2.00. SHA256 `{'1' * 64}`"
-    assert lines[6].startswith("<pre><code>code      [")
-    assert "</code><br><code>data      [" in lines[6]
-    assert "</code><br><code>functions [" in lines[6]
-    assert "</code><br><code>blobs     [" in lines[6]
-    assert lines[6].endswith("0 of 838,273</code></pre>")
+    assert lines[5] == f"| us-2.0 (SLUS-20090, North America). NTSC release, v2.00. SHA256 `{'1' * 64}` |"
+    assert lines[6] == "|---|"
+    assert lines[7].startswith("| <pre><code>code      [")
+    assert "</code><br><code>data      [" in lines[7]
+    assert "</code><br><code>functions [" in lines[7]
+    assert "</code><br><code>blobs     [" in lines[7]
+    assert lines[7].endswith("0 of 838,273</code></pre> |")
 
-    assert lines[7] == ""
-    assert lines[8] == f"eu (SLES-50078, Europe). PAL release, v1.00. SHA256 `{'2' * 64}`"
+    assert lines[8] == ""
+    assert lines[9] == f"| eu (SLES-50078, Europe). PAL release, v1.00. SHA256 `{'2' * 64}` |"
 
 
 def test_readme_block_map_link_variants(tmp_path: Path) -> None:
@@ -212,4 +212,4 @@ def test_project_report_fields_and_measure_facts(n64_tree: Tree) -> None:
     readme = (root / "README.md").read_text()
     assert '<a href="https://example.org/map/#synth-us"><img src="docs/overview-us.svg" width="720"></a>' in readme
     assert f"us (NUS-NSYE-0, USA). Synthetic NTSC cart. SHA256 `{expected_sha256}`" in readme
-    assert not any(line.lstrip().startswith("|") for line in readme.splitlines())
+    assert "|---|" in readme.splitlines()

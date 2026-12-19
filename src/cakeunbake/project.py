@@ -89,6 +89,12 @@ class Project:
     map_repo: str = ""
     title: str = ""
     proof: tuple[str, ...] = ()
+    docs_dir: str = "docs"
+    platform: str = ""
+    restoration_link: str = ""
+    restoration_image: str = ""
+    restoration_alt: str = ""
+    dependencies: tuple[tuple[str, str], ...] = ()
 
     def version(self, name: str | None) -> list[Version]:
         if not name:
@@ -209,4 +215,10 @@ def load(root: Path) -> Project:
         map_repo=str(report.get("map_repo", "")),
         title=str(head.get("title", head.get("name", root.name))),
         proof=_strings(data.get("proof", {}).get("command"), "proof.command"),
+        docs_dir=str(report.get("docs_dir", "docs")),
+        platform=str(report.get("platform", "")),
+        restoration_link=str(report.get("restoration_link", "")),
+        restoration_image=str(report.get("restoration_image", "")),
+        restoration_alt=str(report.get("restoration_alt", "")),
+        dependencies=tuple((str(d[0]), str(d[1])) for d in report.get("dependencies", [])),
     )

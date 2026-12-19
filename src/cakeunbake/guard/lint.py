@@ -16,7 +16,9 @@ Rules, by family:
   `naming.raw-file` for a file named `code_800*`, `data_800*` or `sub_*`.
 - style: `style.decompiler-temp` for `spXX`, `temp_*`, `var_*`, `argN` and `phi_*`, and `style.local-pad-struct`
   for an inline struct in a `.c` or `.cpp` file that holds a `pad`, `gap` or `unk` array (a complete private
-  helper struct without them is fine), and `style.pad-access` for any `.pad`, `->pad`, `.gap` or `->gap` field
+  helper struct without them is fine), `style.javadoc` for a function definition outside `lib/` without a
+  `/** ... */` docblock holding a summary, an `@param` per named parameter and an `@return` for a value, and
+  `style.pad-access` for any `.pad`, `->pad`, `.gap` or `->gap` field
   use, so a header splits a pad into real fields without breaking a caller.
 
 Units under `lib/` hold SDK code and keep their own names, so the case rules leave them alone.
@@ -75,6 +77,7 @@ RULES = frozenset(
         "naming.reserved",
         "naming.type",
         "style.decompiler-temp",
+        "style.javadoc",
         "style.local-pad-struct",
         "style.pad-access",
     }
@@ -228,6 +231,8 @@ def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bo
                 )
             )
     scan.defs = definitions(code)
+    if not library:
+        scan.findings += javadoc_findings(rel, text, scan.defs)
     if not scan.is_header and not library:
         scan.findings += _owner_include(project, rel, text, stem, scan.defs)
     for definition in scan.defs:
@@ -247,6 +252,125 @@ def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bo
     ):
         scan.findings.append(Finding(rel, 1, "naming.file", f"file name {name} is not {scheme.files}"))
     return scan
+
+
+PARAM_TAG = re.compile(r"^@param(?:\[\s*(?:in|out|in\s*,\s*out)\s*\])?\s*(\w*)\s*(.*)$", re.S)
+QUALIFIERS = frozenset({"const", "volatile", "register", "struct", "union", "enum"})
+MAX_SUMMARY_LINES = 4
+MAX_SUMMARY_CHARS = 400
+MAX_PARAGRAPHS = 1
+MAX_NOTE_CHARS = 600
+NON_TYPE = frozenset({"static", "inline", "extern", "const", "volatile", "register", "__inline__", "__inline"})
+
+
+def docblock(text: str, start: int) -> str | None:
+    """The body of the `/** ... */` block that ends right before `start`, or None when another thing precedes."""
+    before = text[:start].rstrip()
+    if not before.endswith("*/"):
+        return None
+    open_at = before.rfind("/*")
+    if open_at < 0 or not before.startswith("/**", open_at) or before.startswith("/**/", open_at):
+        return None
+    return before[open_at + 3 : -2]
+
+
+def doc_parts(body: str) -> tuple[str, list[str]]:
+    """The summary text and the list of tag texts (each starting with `@`) of a docblock body."""
+    lines = [re.sub(r"^\s*\*+ ?", "", line).strip() for line in body.splitlines()]
+    summary: list[str] = []
+    tags: list[str] = []
+    for line in lines:
+        if line.startswith("@"):
+            tags.append(line)
+        elif tags:
+            tags[-1] += " " + line
+        else:
+            summary.append(line)
+    return "\n".join(summary).strip(), [t.strip() for t in tags]
+
+
+def rambling(summary: str) -> str:
+    """Why a summary is not a concise statement of intent, or an empty string when it is."""
+    lines = summary.splitlines()
+    if len([line for line in lines if line.strip()]) > MAX_SUMMARY_LINES:
+        return f"a summary over {MAX_SUMMARY_LINES} lines"
+    if len([p for p in re.split(r"\n\s*\n", summary) if p.strip()]) > MAX_PARAGRAPHS:
+        return "a summary of more than one paragraph, put quirk context in an @note"
+    if len(" ".join(lines)) > MAX_SUMMARY_CHARS:
+        return f"a summary over {MAX_SUMMARY_CHARS} characters"
+    return ""
+
+
+def param_names(params: str) -> list[str]:
+    """The names of the named parameters of a parameter list text. `(void)`, `()` and `...` give none."""
+    depth, pieces, current = 0, [], ""
+    for ch in params:
+        depth += ch in "([{"
+        depth -= ch in ")]}"
+        if ch == "," and depth == 0:
+            pieces.append(current)
+            current = ""
+        else:
+            current += ch
+    pieces.append(current)
+    names: list[str] = []
+    for piece in (p.strip() for p in pieces):
+        if piece in ("", "void", "..."):
+            continue
+        pointer = re.search(r"\(\s*\*+\s*(\w+)", piece)
+        if pointer:
+            names.append(pointer.group(1))
+            continue
+        flat = re.sub(r"\[[^\]]*\]", "", piece).strip()
+        last = re.search(r"(\w+)\s*$", flat)
+        if last is None:
+            continue
+        head = flat[: last.start()]
+        if not [w for w in re.findall(r"\w+", head) if w not in QUALIFIERS]:
+            continue
+        names.append(last.group(1))
+    return names
+
+
+def returns_value(definition: Definition) -> bool:
+    if "*" in definition.header_text:
+        return True
+    return [w for w in definition.header_text.split() if w not in NON_TYPE] != ["void"]
+
+
+def javadoc_findings(rel: str, text: str, defs: list[Definition]) -> list[Finding]:
+    """`style.javadoc`: each function definition has a `/** */` docblock with a summary, `@param` and `@return`."""
+    out: list[Finding] = []
+    for d in defs:
+        if not d.body:
+            continue
+        body = docblock(text, d.start)
+        if body is None:
+            out.append(Finding(rel, d.line, "style.javadoc", f"{d.name} has no /** ... */ docblock right above it"))
+            continue
+        summary, tags = doc_parts(body)
+        problems: list[str] = []
+        if not summary:
+            problems.append("an empty summary")
+        elif long_prose := rambling(summary):
+            problems.append(long_prose)
+        if any(t.startswith("@note") and len(t) > MAX_NOTE_CHARS for t in tags):
+            problems.append(f"an @note over {MAX_NOTE_CHARS} characters")
+        documented: dict[str, str] = {}
+        for tag in tags:
+            m = PARAM_TAG.match(tag)
+            if m:
+                documented[m.group(1)] = m.group(2).strip()
+        names = param_names(d.params)
+        problems += [f"no @param {n} description" for n in names if not documented.get(n)]
+        problems += [f"@param {n} names no parameter" for n in documented if n not in names]
+        if returns_value(d):
+            returns = [t for t in tags if re.match(r"@returns?\b", t)]
+            if not any(re.sub(r"^@returns?\b", "", t).strip() for t in returns):
+                problems.append("no @return description")
+        if problems:
+            out.append(Finding(rel, d.line, "style.javadoc", f"{d.name} docblock has {', '.join(problems)}"))
+    return out
 
 
 INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]', re.M)

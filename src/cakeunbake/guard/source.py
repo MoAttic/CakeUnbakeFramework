@@ -98,6 +98,7 @@ class Definition:
     start: int
     end: int
     header_text: str
+    params: str = ""
 
 
 def definitions(code: str) -> list[Definition]:
@@ -115,7 +116,16 @@ def definitions(code: str) -> list[Definition]:
         body = match.group("end") == "{"
         end = _close(code, match.end() - 1) if body else match.end()
         out.append(
-            Definition(name, line_of(code, match.start("name")), "static" in words, body, match.start(), end, head)
+            Definition(
+                name,
+                line_of(code, match.start("name")),
+                "static" in words,
+                body,
+                match.start(),
+                end,
+                head,
+                match.group("params"),
+            )
         )
     return out
 

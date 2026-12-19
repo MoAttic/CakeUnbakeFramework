@@ -10,10 +10,11 @@ from conftest import Tree, seed_build
 
 from cakeunbake.cli import main
 from cakeunbake.guard.cheats import asm_hits, c_hits, pad_access_hits, pad_struct_hits, raw_file_name, taints, temp_hits
-from cakeunbake.guard.lint import lint, matches_case
+from cakeunbake.guard.lint import RULES, docblock, lint, matches_case, param_names, returns_value
 from cakeunbake.guard.phase import PhaseState, blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.guard.source import definitions, strip
+from cakeunbake.guard.spec import entries as spec_entries
 from cakeunbake.phase1.model import Symbol, Unit, write_symbols, write_units
 from cakeunbake.pipeline import dig_dir
 from cakeunbake.plugins.n64 import plugin as n64
@@ -83,10 +84,27 @@ def test_case_rules() -> None:
     assert matches_case("anything", "any")
 
 
-def write(root: Path, rel: str, text: str, owned: bool = True) -> Path:
-    """Write a file. A C or C++ unit gets its owning include on the last line unless `owned` is False."""
+def documented(text: str) -> str:
+    """The text with a canonical docblock above each function definition that has none."""
+    for d in reversed([d for d in definitions(strip(text)) if d.body]):
+        if docblock(text, d.start) is not None:
+            continue
+        lines = ["/**", " * Does the work."]
+        lines += [f" * @param {n} the {n} value" for n in param_names(d.params)]
+        lines += [" * @return the result"] if returns_value(d) else []
+        text = text[: d.start] + "\n".join([*lines, " */"]) + "\n" + text[d.start :]
+    return text
+
+
+def write(root: Path, rel: str, text: str, owned: bool = True, docs: bool = True) -> Path:
+    """Write a file. A C or C++ unit gets its owning include on the last line unless `owned` is False.
+
+    Each function gets a canonical docblock unless `docs` is False, so only the rule under test fires.
+    """
     path = root / rel
     path.parent.mkdir(parents=True, exist_ok=True)
+    if docs and path.suffix in (".c", ".cpp", ".h"):
+        text = documented(text)
     if owned and path.suffix in (".c", ".cpp"):
         text += f'#include "{path.stem}.h"\n'
     path.write_text(text)
@@ -462,7 +480,8 @@ def test_the_ratchet_fails_a_new_smell_in_a_touched_function_despite_the_budget(
     write(root, "src/game/legacy.c", LEGACY_C.replace("int a = 1;", "int a = 1;\n    s32 var_v0;"))
     out = ratchet_of(root)
     assert len(out) == 1
-    assert out[0].startswith("src/game/legacy.c:8: ratchet.style.decompiler-temp: function Calm gains 1 new ")
+    assert out[0].startswith("src/game/legacy.c:")
+    assert ": ratchet.style.decompiler-temp: function Calm gains 1 new " in out[0]
     capsys.readouterr()
     assert run_cli_at(root, "lint", "--diff", "HEAD") == 1
     text = capsys.readouterr().out
@@ -655,3 +674,238 @@ def test_the_ratchet_lets_a_legacy_unit_keep_what_it_already_lacks(n64_tree: Tre
     # an owning include fixes the unit and a split pad in the header is additive
     write(root, "src/game/old.c", "void OldOne(Actor *a) {\n    a->hp = 2;\n}\n")
     assert ratchet_of(root) == []
+
+
+# style.javadoc: the CakeUnbakeFramework docblock above every function definition.
+
+GOOD = """/**
+ * Moves the actor toward its goal.
+ * @param actor the actor to move
+ * @param[in] speed units per frame
+ * @param[out] done set when the goal is reached
+ * @param[in,out] count steps taken so far
+ * @return the distance still left
+ */
+s32 ActorMove(Actor *actor, f32 speed, s32 *done, s32 count) {
+    return 0;
+}
+"""
+NO_DOC = "{} has no /** ... */ docblock right above it"
+
+
+def javadoc_messages(n64_tree: Tree, text: str, rel: str = "src/game/doc.c") -> list[str]:
+    write(n64_tree.root, rel, text, docs=False)
+    return [f.message for f in lint(load(n64_tree.root), n64).findings if f.rule == "style.javadoc"]
+
+
+def block(summary: str, *tags: str) -> str:
+    return "/**\n" + "".join(f" * {line}\n" for line in (summary, *tags) if line) + " */\n"
+
+
+def test_a_canonical_docblock_is_clean(n64_tree: Tree) -> None:
+    assert javadoc_messages(n64_tree, GOOD) == []
+    assert "style.javadoc" in RULES
+
+
+def test_a_void_function_needs_no_return_and_empty_params_need_no_param(n64_tree: Tree) -> None:
+    text = block("Ticks.") + "void Tick(void) {\n}\n\n" + block("Idles.") + "static void Idle() {\n}\n"
+    assert javadoc_messages(n64_tree, text) == []
+    pointer = block("Gets it.") + "void *Get(void) {\n    return 0;\n}\n"
+    assert javadoc_messages(n64_tree, pointer) == ["Get docblock has no @return description"]
+
+
+def test_a_missing_docblock_is_found_for_c_and_cpp(n64_tree: Tree) -> None:
+    assert javadoc_messages(n64_tree, "void Bare(void) {\n}\n") == [NO_DOC.format("Bare")]
+    cpp = javadoc_messages(n64_tree, "int Bare2(int a) {\n    return a;\n}\n", "src/game/doc2.cpp")
+    assert NO_DOC.format("Bare2") in cpp
+
+
+def test_a_plain_comment_does_not_satisfy_the_rule(n64_tree: Tree) -> None:
+    for comment in ("/* Ticks. */", "// Ticks.", "/*\n * Ticks.\n */", "/**/"):
+        got = javadoc_messages(n64_tree, f"{comment}\nvoid Tick(void) {{\n}}\n")
+        assert got == [NO_DOC.format("Tick")], comment
+
+
+def test_a_docblock_must_sit_immediately_above(n64_tree: Tree) -> None:
+    text = block("Ticks.") + "int gCounter;\nvoid Tick(void) {\n}\n"
+    assert javadoc_messages(n64_tree, text) == [NO_DOC.format("Tick")]
+
+
+def test_an_empty_summary_is_refused(n64_tree: Tree) -> None:
+    got = javadoc_messages(n64_tree, block("", "@return nothing") + "int F(void) {\n    return 0;\n}\n")
+    assert got == ["F docblock has an empty summary"]
+    assert javadoc_messages(n64_tree, "/** */\nvoid G(void) {\n}\n") == ["G docblock has an empty summary"]
+
+
+def multi(*rows: str) -> str:
+    return block("\n * ".join(rows))
+
+
+def test_a_rambling_summary_is_refused(n64_tree: Tree) -> None:
+    body = "void Tick(void) {\n}\n"
+    four = multi(*[f"Line {n}." for n in range(4)])
+    assert javadoc_messages(n64_tree, four + body) == []
+    five = multi(*[f"Line {n}." for n in range(5)])
+    assert javadoc_messages(n64_tree, five + body) == ["Tick docblock has a summary over 4 lines"]
+    two = javadoc_messages(n64_tree, multi("One.", "", "Two.") + body)
+    assert two == ["Tick docblock has a summary of more than one paragraph, put quirk context in an @note"]
+    assert javadoc_messages(n64_tree, block("x" * 401) + body) == ["Tick docblock has a summary over 400 characters"]
+    assert javadoc_messages(n64_tree, block("x" * 400) + body) == []
+
+
+def test_a_concise_note_documents_a_retail_bug_and_a_long_one_fails(n64_tree: Tree) -> None:
+    body = "void Tick(void) {\n}\n"
+    note = block("Ticks the tag timer.", "@note Retail frag tag bug: the timer wraps and awards a tag.")
+    assert javadoc_messages(n64_tree, note + body) == []
+    two = block("Ticks the tag timer.", "@note Retail bug: the timer wraps.", "@note Hardware quirk: reads stall.")
+    assert javadoc_messages(n64_tree, two + body) == []
+    wall = block("Ticks the tag timer.", *["more prose"] * 4)
+    assert javadoc_messages(n64_tree, wall + body) == ["Tick docblock has a summary over 4 lines"]
+    long_note = block("Ticks.", "@note " + "x" * 600)
+    assert javadoc_messages(n64_tree, long_note + body) == ["Tick docblock has an @note over 600 characters"]
+
+
+def test_a_missing_or_blank_param_is_refused(n64_tree: Tree) -> None:
+    body = "int Add(int a, int b) {\n    return a + b;\n}\n"
+    text = block("Adds.", "@param a the first", "@return the sum") + body
+    assert javadoc_messages(n64_tree, text) == ["Add docblock has no @param b description"]
+    blank = block("Adds.", "@param a", "@param b the second", "@return the sum") + body
+    assert javadoc_messages(n64_tree, blank) == ["Add docblock has no @param a description"]
+
+
+def test_a_param_description_may_continue_on_the_next_line(n64_tree: Tree) -> None:
+    text = (
+        block("Adds.", "@param a the first", "  and more", "@return the sum") + "int Add(int a) {\n    return a;\n}\n"
+    )
+    assert javadoc_messages(n64_tree, text) == []
+
+
+def test_an_unknown_or_mismatched_param_is_refused(n64_tree: Tree) -> None:
+    text = block("Adds.", "@param x the first", "@return the sum") + "int Add(int a) {\n    return a;\n}\n"
+    assert javadoc_messages(n64_tree, text) == ["Add docblock has no @param a description, @param x names no parameter"]
+    extra = block("Ticks.", "@param ghost nothing") + "void Tick(void) {\n}\n"
+    assert javadoc_messages(n64_tree, extra) == ["Tick docblock has @param ghost names no parameter"]
+
+
+def test_a_missing_or_blank_return_is_refused(n64_tree: Tree) -> None:
+    body = "int Get(void) {\n    return 1;\n}\n"
+    assert javadoc_messages(n64_tree, block("Gets.") + body) == ["Get docblock has no @return description"]
+    assert javadoc_messages(n64_tree, block("Gets.", "@return") + body) == ["Get docblock has no @return description"]
+    assert javadoc_messages(n64_tree, block("Gets.", "@returns the one") + body) == []
+
+
+def test_parameter_names_are_read_from_every_declarator_form() -> None:
+    assert param_names("void") == [] and param_names("") == [] and param_names("...") == []
+    assert param_names("const Foo *a, u8 b[4], void (*cb)(int, int), unsigned c, struct S *d") == [
+        "a",
+        "b",
+        "cb",
+        "c",
+        "d",
+    ]
+    assert param_names("s32, Actor *") == []
+
+
+def test_the_return_type_decides_the_return_tag() -> None:
+    def value_of(src: str) -> bool:
+        return returns_value(next(d for d in definitions(strip(src)) if d.body))
+
+    assert not value_of("static void F(void) {}") and not value_of("static inline void F(void) {}")
+    assert value_of("void *F(void) {}") and value_of("s32 F(void) {}") and value_of("static const char *F(void) {}")
+
+
+def test_the_sdk_under_lib_is_left_alone(n64_tree: Tree) -> None:
+    write(n64_tree.root, "src/lib/ultra/os/bare.c", "void osBare(int a) {\n}\n", docs=False)
+    write(n64_tree.root, "src/game/bare.c", "void Bare(void) {\n}\n", docs=False)
+    found = [f.path for f in lint(load(n64_tree.root), n64).findings if f.rule == "style.javadoc"]
+    assert found == ["src/game/bare.c"]
+
+
+def test_the_javadoc_rule_takes_a_budget_that_ratchets_to_zero(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    two = "void Alpha(void) {\n}\nvoid Beta(void) {\n}\n"
+    write(root, "src/game/a.c", two, docs=False)
+    with open(root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"style.javadoc" = 2\n')
+    held = lint(load(root), n64)
+    assert [(f.rule, f.error) for f in held.findings if f.rule == "style.javadoc"] == [("style.javadoc", False)] * 2
+    assert held.errors == []
+    write(root, "src/game/a.c", two + "void Gamma(void) {\n}\n", docs=False)
+    over = lint(load(root), n64)
+    assert "budget.style.javadoc" in [f.rule for f in over.errors]
+    assert len([f for f in over.errors if f.rule == "style.javadoc"]) == 3
+    write(root, "src/game/a.c", two)
+    toml = root / "cakeunbake.toml"
+    toml.write_text(toml.read_text().replace('"style.javadoc" = 2', '"style.javadoc" = 0'))
+    assert lint(load(root), n64).errors == []
+    write(root, "src/game/a.c", two, docs=False)
+    assert "budget.style.javadoc" in [f.rule for f in lint(load(root), n64).errors]
+
+
+def test_the_ratchet_fails_a_touched_function_without_javadoc_despite_the_budget(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    legacy = "void Old(void) {\n    int a = 1;\n}\n\nvoid Other(void) {\n    int b = 1;\n}\n"
+    write(root, "src/game/old.c", legacy, docs=False)
+    with open(root / "cakeunbake.toml", "a") as handle:
+        handle.write('\n[guard.budget]\n"style.javadoc" = 99\n')
+    (root / ".gitignore").write_text("build/\n.tmp/\n")
+    commit_all(root)
+    assert ratchet_of(root) == []
+    write(root, "src/game/old.c", legacy.replace("int a = 1;", "int a = 2;"), docs=False)
+    out = ratchet_of(root)
+    assert len(out) == 1
+    assert "ratchet.style.javadoc: function Old is touched and still has 1 style.javadoc" in out[0]
+    assert run_cli_at(root, "lint", "--diff", "HEAD") == 1
+    fixed = legacy.replace("void Old(void) {\n    int a = 1;", block("Does it.") + "void Old(void) {\n    int a = 2;")
+    write(root, "src/game/old.c", fixed, docs=False)
+    assert ratchet_of(root) == []
+    assert run_cli_at(root, "lint", "--diff", "HEAD") == 0
+
+
+def test_the_ratchet_holds_a_new_undocumented_function_and_file(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "src/game/old.c", "void Old(void) {\n}\n", docs=False)
+    commit_all(root)
+    write(root, "src/game/new.c", "void Fresh(void) {\n}\n", docs=False)
+    out = ratchet_of(root)
+    assert len(out) == 1 and "src/game/new.c" in out[0] and "function Fresh" in out[0]
+
+
+# The spec command.
+
+SPEC_C = (
+    block(
+        "Moves the actor toward its goal.",
+        "@param actor the actor to move",
+        "@param[in] speed units per frame",
+        "@return the distance left",
+        "@note Retail bug: the goal wraps at zero.",
+    )
+    + "s32 *ActorMove(Actor *actor, f32 speed) {\n    return 0;\n}\n\n"
+    + "void Bare(void) {\n}\n"
+)
+
+
+def test_spec_entries_read_every_tag_and_flag_a_missing_docblock() -> None:
+    first, second = spec_entries(SPEC_C)
+    assert first.name == "ActorMove" and first.signature == "s32 *ActorMove(Actor *actor, f32 speed)"
+    assert first.summary == "Moves the actor toward its goal."
+    assert first.params == [("actor", "the actor to move"), ("speed", "units per frame")]
+    assert first.returns == "the distance left" and first.notes == ["Retail bug: the goal wraps at zero."]
+    assert second.signature == "void Bare(void)" and second.summary == "" and second.returns == ""
+
+
+def test_the_spec_command_writes_pages_home_and_sidebar_and_skips_lib(n64_tree: Tree, tmp_path: Path) -> None:
+    root = n64_tree.root
+    write(root, "src/game/actor.c", SPEC_C, docs=False)
+    write(root, "src/game/calm.h", "void Proto(void);\n")
+    write(root, "src/lib/ultra/os/bare.c", "void osBare(void) {\n}\n")
+    out = tmp_path / "wiki"
+    assert run_cli(n64_tree, "spec", "--out", str(out)) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["Home.md", "_Sidebar.md", "src-game-actor-c.md"]
+    text = (out / "src-game-actor-c.md").read_text()
+    assert "## ActorMove" in text and "- `speed`: units per frame" in text and "Returns: the distance left" in text
+    assert "Note: Retail bug: the goal wraps at zero." in text and "No docblock yet." in text
+    assert "- [src/game/actor.c](src-game-actor-c): 2 functions" in (out / "Home.md").read_text()
+    assert (out / "_Sidebar.md").read_text() == "- [Home](Home)\n- [src/game/actor.c](src-game-actor-c)\n"
+    assert not any("sm64" in p.read_text().lower() for p in out.iterdir())

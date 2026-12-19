@@ -8,6 +8,8 @@ A function is touched when a changed line of the diff falls inside it. A functio
 text of the file is judged by its count per rule: more than before is a failure. A function that is new, or a
 file that is new, has every smell new. Smells outside any function (a struct, an extern, a file name) are judged
 the same way under the scope `<file>`. The two cross file header rules are left to the repo wide lint.
+
+`style.javadoc` is strict: a touched function must have canonical Javadoc now, whatever it lacked before.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ from cakeunbake.plugin import Plugin
 from cakeunbake.project import Project, ProjectError
 
 FILE_SCOPE = "<file>"
+STRICT = frozenset({"style.javadoc"})
 _HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -138,10 +141,13 @@ def ratchet(project: Project, plugin: Plugin, ref: str) -> list[Finding]:
             now[key] += 1
             first.setdefault(key, finding)
         for key, count in sorted(now.items()):
-            if count > old[key]:
-                scope, rule = key
+            scope, rule = key
+            allowed = 0 if rule in STRICT else old[key]
+            if count > allowed:
                 where = "file" if scope == FILE_SCOPE else f"function {scope}"
-                gained = f"{where} gains {count - old[key]} new {rule} (was {old[key]}, now {count})"
+                gained = f"{where} gains {count - allowed} new {rule} (was {old[key]}, now {count})"
+                if rule in STRICT:
+                    gained = f"{where} is touched and still has {count} {rule}"
                 failures.append(Finding(rel, first[key].line, f"ratchet.{rule}", f"{gained}: {first[key].message}"))
     return failures
 

@@ -432,7 +432,8 @@ def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) 
     del plugin
 
     def exact_bytes(e: dict[str, Any]) -> int:
-        return int(e["code"]["exact"]) + int(e["data"]["exact"]) + int(e["blobs"]["decoded"])
+        platform = int(e.get("header", {}).get("bytes", 0))
+        return platform + int(e["code"]["exact"]) + int(e["data"]["exact"]) + int(e["blobs"]["decoded"])
 
     def reach_bytes(e: dict[str, Any]) -> int:
         return exact_bytes(e) + int(e["code"]["fuzzy"]) + int(e["data"]["fuzzy"])
@@ -455,7 +456,7 @@ def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) 
     top += [row(str(e["version"]), width, exact_bytes(e), reach_bytes(e), total_bytes(e), "bytes") for e in carts]
     block = [START, "<pre>" + "<br>".join(f"<code>{t}</code>" for t in top) + "</pre>"]
     if project.map_version:
-        image = f'<img src="docs/overview-{project.map_version}.svg" width="720">'
+        image = f'<img src="{project.docs_dir}/overview-{project.map_version}.svg" width="720">'
         if project.map_link:
             href = project.map_link
             if project.map_repo and "#" not in href:
@@ -485,10 +486,47 @@ def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) 
             row("blobs", 9, int(blobs["decoded"]), int(blobs["decoded"]), int(blobs["total"])),
         ]
         block.append("")
-        block.append(f"{head}{desc} SHA256 `{sha256}`")
-        block.append("<pre>" + "<br>".join(f"<code>{t}</code>" for t in lines) + "</pre>")
+        block.append(f"| {head}{desc} SHA256 `{sha256}` |")
+        block.append("|---|")
+        block.append("| <pre>" + "<br>".join(f"<code>{t}</code>" for t in lines) + "</pre> |")
     block.append(END)
     return "\n".join(block)
+
+
+def restoration_block(project: Project) -> str:
+    """The centered restoration link and image, or an empty string when neither is configured."""
+    link, image, alt = project.restoration_link, project.restoration_image, project.restoration_alt
+    if image and link:
+        inner = [f'  <a href="{link}">', f'    <img src="{image}" width="540" alt="{alt}">', "  </a>"]
+    elif image:
+        inner = [f'  <img src="{image}" width="540" alt="{alt}">']
+    elif link:
+        inner = [f'  <a href="{link}">{alt or link}</a>']
+    else:
+        return ""
+    return "\n".join(['<p align="center">', *inner, "</p>", "", ""])
+
+
+def render_readme(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
+    """The whole decomp README: title, notice, optional restoration block, progress, contributing, license, deps."""
+    title = project.title
+    where = f" for the {project.platform}" if project.platform else ""
+    deps = "".join(f"- [{name}]({url})\n" for name, url in project.dependencies)
+    return (
+        f"# {title} decompilation\n\n"
+        f"A matching decompilation of *{title}*{where}.\n\n"
+        "> **This repository contains no game content.** You must supply a legally acquired cartridge dump.\n\n"
+        f"{restoration_block(project)}"
+        "## Progress\n\n"
+        f"{readme_block(project, plugin, carts)}\n\n"
+        "## Development & Contributions\n\n"
+        "Contributions and corrections are welcome. Run `make check` before opening a pull request.\n\n"
+        "For detailed instructions please see [CONTRIBUTING.md](CONTRIBUTING.md).\n\n"
+        "## License\n\n"
+        "[CC0 1.0](LICENSE)\n\n"
+        "## Dependencies\n\n"
+        f"<!-- dependencies -->\n{deps}<!-- /dependencies -->\n\n"
+    )
 
 
 def _states(functions: dict[str, int]) -> list[tuple[str, int]]:
@@ -512,7 +550,7 @@ def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) ->
     carts = [m.cart for m in measured]
     progress = {"schema": 2, "project": project.name, "plugin": plugin.name, "carts": carts}
     (project.root / "progress.json").write_text(json.dumps(progress, sort_keys=True, indent=1) + "\n", encoding="utf-8")
-    docs = project.root / "docs"
+    docs = project.root / project.docs_dir
     docs.mkdir(exist_ok=True)
     lines = []
     for m in measured:
@@ -535,6 +573,9 @@ def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) ->
             f"report {version}: functions {states} of {m.cart['functions']['total']}; "
             f"hash {'matches' if m.cart['hash']['match'] else 'differs'}"
         )
-    if project.readme is not None and update_readme(project.readme, readme_block(project, plugin, carts)):
+    if project.readme is not None and not project.readme.exists():
+        project.readme.write_text(render_readme(project, plugin, carts), encoding="utf-8")
+        lines.append(f"report: {project.readme.name} written")
+    elif project.readme is not None and update_readme(project.readme, readme_block(project, plugin, carts)):
         lines.append(f"report: progress block written into {project.readme.name}")
     return lines

@@ -1,73 +1,54 @@
-# Phase 4: Shim Removal and Full Modern Overhaul
+# Shim Removal Contract: Phases 3 Through 6
 
-Phase 4 begins only after **Port Gate 2** (Phase 3 passes 100% byte exact proof with zero cheats, and the port runs on recreated original source). Every decision below leans on the hardware quirks, binary formats, and timing invariants recorded across Phases 0 through 3.
+This is the console agnostic contract for deleting every hardware shim. It starts at **Port Gate 2** (byte exact proof with zero cheats, the port running on recreated source) and ends when `shim/` no longer exists. Each phase closes only after the earlier one passes, and every decision leans on the quirks, formats and timing invariants recorded in Phases 0 through 3.
+
+## Ledger and Gate Rule
+
+Track every remaining console API symbol in a monotonic deprecation ledger. The open count may only fall, and marking a symbol removed bans it across game source. A phase closes when its symbols read zero in the ledger, its replay and determinism harnesses stay green, and its removed shims are deleted from the tree, not bypassed.
 
 ## Permanent Invariants (Never Removed)
 
-Some console compatibility components are preservation features, not temporary shims. Phase 4 keeps these permanently across every console:
+These are preservation features, not shims, and they survive Phase 6:
 
-- **Native console save and memory card format interoperability:** Always keep authentic console save formats readable and writable directly (for example N64 Controller Pak `.mpk` / PFS images, PS2 Memory Card `.ps2` images, GameCube `.gci` / `.raw`, and equivalent console formats). Players should always be able to move saves freely between real hardware, flashcarts, emulators, and the native port. Keep host-only preferences (resolution, keybinds, audio sliders, mod selection) in a separate host config file so console saves stay 100% authentic.
-- **Cross-platform installer, crash reporter, and uninstaller kit:** Shared packaging, first-run dump validation, and portable user layouts stay separate from console hardware emulation.
-- **Regression, determinism, and replay harnesses:** Golden frame, audio, input, and TAS playback tests stay permanently to catch behavioral drift during each removal wave.
+- **Console save interoperability:** Authentic console save and memory card images (for example N64 Controller Pak, PS2 Memory Card, GameCube `.gci` and `.raw`) stay readable and writable, so saves move freely between real hardware, flashcarts, emulators and the native port. Host only preferences live in a separate host config.
+- **Installer, crash reporter and uninstaller kit:** Packaging, first run dump validation and portable user layouts stay separate from console behavior.
+- **Regression, determinism and replay harnesses:** Golden frame, audio, input and demo playback tests stay forever to catch drift in every phase.
 
-## Graphics Pipeline and Shader Compile Stutter Strategy
+## Phase 3: Delete Graphics Shims
 
-Different consoles face very different shader compilation profiles when translating console drawing commands to modern GPUs:
+Phase 3 proves the decomp byte exact, then deletes the console graphics high level emulation shims.
 
-- **N64 (RDP 2-cycle Color Combiner):** The N64 Reality Display Processor exposes a large 2-cycle combinatorial mux (`(A - B) * C + D` across color and alpha, combined with geometry mode, blender, fog, and alpha-compare state). Display-list shims such as Fast3D compile a distinct GPU shader program lazily the first time each state tuple appears. Any newly met explosion, flash, particle, or split-screen HUD pass stutters on synchronous compilation.
-  - **Pre-Wave mitigation (1.0 launch window):** Do not rip out the display-list shim during a 1.0 stabilization window. Prewarm the observed shader set from census recordings at startup, or route unseen states through a small uber-shader fallback, so gameplay hits target framerates without risking visual regressions across maps and split-screen modes.
-  - **Phase 4 Wave B permanent fix:** Replace `gSP` / `gDP` display-list emission with native renderer passes backed by a small fixed material set (for example modulate, untextured, texture-only, decal, and sky/effect passes) compiled once at startup. Eliminating arbitrary N64 combiner permutations permanently removes shader compile stutter.
-- **PS2 (Graphics Synthesizer):** PS2 GS has no programmable 2-cycle combiner mux. Draw state reduces to four fixed texture functions (`TFX`: modulate, decal, highlight, highlight2), RGB vs RGBA toggle (`TCC`), Gouraud or flat shading, fog, alpha test, CLUT palette lookup, and fixed alpha blending.
-  - **Software-to-GPU transition:** A software GS rasterizer has zero shader compile stutter at the cost of CPU rasterization. Moving PS2 GS to GPU shaders is far less susceptible to stutter than N64 CC because one compact uber-shader or a few dozen pipelines precompiled at startup covers virtually every draw call.
-  - **Phase 4 Wave B permanent fix:** Replace GS register streams and VRAM texture uploads with native renderer passes and decoded textures, eliminating GS state emulation completely.
+- **Native renderer:** Replace display list and register stream emission with native passes over a small fixed material set (modulate, untextured, texture only, decal, sky and effect) compiled once at startup. Cut over pass by pass so regressions stay isolated: HUD and menus, then particles and effects, then world and actors.
+- **Native UI:** Menus, prompts, glyphs and host options move to native UI modules. See [Native UI and GFX](Native-UI-GFX).
+- **Editable asset packs:** Textures, models and tables load from open, editable packs with loose file overrides, never from raw console formats at draw time.
+- **Restartable scene decoders:** Each scene decodes from its asset pack through a decoder that can stop and restart on any frame, so loading, snapshots and replay never depend on shim state.
+- **Stutter strategy:** Lazy shader compile on a combiner style GPU mux stutters. Before cutover, prewarm the observed shader set at startup or fall back to an uber shader. The fixed material set removes the cause for good. A fixed function rasterizer with few draw states needs only a compact uber shader or a small precompiled set.
+- Exit gate: zero graphics shim symbols in the ledger, zero display list or register stream calls in game source, and golden frames match.
 
-## Dependency-Ordered Shim Removal Waves
+## Phase 4: Move Timing Off Display Interrupts
 
-Track every remaining console API symbol in a monotonic deprecation ledger (open symbol count may only fall, and marking a symbol removed bans it across game source). Remove shims in dependency order so each wave cleanly unlocks the next milestone:
+- **OS and scheduler:** Replace cooperative guest threads, message queues and interrupt driven task switching with one deterministic native scheduler.
+- **Simulation tick:** One fixed timestep simulation loop owns game time. Display refresh and vertical blank interrupts drive nothing, and presentation interpolates between ticks.
+- **Audio:** A native mixer streams decoded banks and open overrides on its own clock, with no refill tied to a display interrupt, no vendored audio microcode and no virtual clock FIFO.
+- Exit gate: zero display interrupt, guest thread and audio microcode symbols in the ledger, and a replay yields identical state at any display rate, including an unlocked one.
 
-### Pre-Wave: 1.0 Stability and Ledger Baseline
+## Phase 5: Move Assets, Storage and Input Off the Bus
 
-- Freeze the byte-exact decomp at Port Gate 2 and ship the 1.0 native port over the hardware shim.
-- Mitigate N64 CC shader compile stutter with startup prewarming or uber-shader fallback.
-- Record every open console shim entry point in the port's deprecation ledger and keep replay/smoke tests green on every commit.
+- **Assets:** Replace cartridge or disc DMA with a layered pack virtual filesystem (base packs plus mod overrides), with no raw image offsets or runtime byte swapping.
+- **Storage:** Save and memory card access goes through a native storage module that reads and writes the authentic formats named above, never through bus or card controller shims.
+- **Input:** Controller polling packets and pad RPC wrappers give way to native action based input across gamepad, keyboard and mouse.
+- Exit gate: zero bus, DMA, card controller and controller packet symbols in the ledger, and saves still round trip with real hardware images.
 
-### Wave A: UI and Host Input (Lowest Risk)
+## Phase 6: Pure Native Engine
 
-- Move menus, prompts, button glyphs, control bindings, and host options out of console shim wrappers into native `code/ui/` and `code/client/` modules.
-- Retire fake controller polling packets (such as N64 SI / PIF or PS2 IOP pad RPC wrappers) in favor of native action-based input across gamepad, keyboard, and mouse.
-- **Keep console save and memory card format handling untouched and interoperable** (N64 Controller Pak, PS2 Memory Card, and equivalent formats remain native first-class storage alongside separate host configs).
+- Delete `shim/` completely, along with guest memory windows, address translation emulation, placeholder reservations and fault handler shims, replaced by typed native structs.
+- The build has no console SDK header, no guest address type and no shim include path.
+- Unlocks deterministic snapshots for rollback netcode, zero shim browser builds and sandboxed modding.
+- Exit gate: the ledger is empty, `shim/` is gone, and only the permanent invariants remain.
 
-### Wave B: Graphics and Display Lists (Highest FPS and Stutter Payoff)
+## Mapping Phases to Roadmaps
 
-- Retire console display-list and register-stream shims pass by pass so regressions stay isolated:
-  1. HUD, menus, and 2D overlays first
-  2. Particles, decals, and post-processing effects second
-  3. World geometry, lighting, and skinned actors third
-- Submit geometry directly to a native `code/renderer/` backend using a small fixed material shader set compiled once at startup.
-- Unlocks permanent freedom from shader compile stutter, removes Fast3D / GS emulation overhead, enables 4K/8K high-framerate rendering, WebAssembly WebGL2/WebGPU builds, and native modern model overrides.
-
-### Wave C: Audio and DSP / RSP Microcode (Prerequisite for Rollback)
-
-- Replace vendored audio microcode interpreters (such as N64 RSP audio ABI or PS2 SPU2/IOP sound RPC shims) and virtual-clock audio FIFOs with a direct native mixer in `code/client/` streaming decoded sound banks and WAV/OGG overrides.
-- Breaks the coupling between audio buffer refills and fake console interrupt clocks, so rollback netcode can re-simulate frames cleanly without audio stalls or crackling, and WebAssembly audio runs cleanly without guest threads.
-
-### Wave D: Asset DMA, OS Scheduler, Clock, and Guest Memory / TLB (Unlocks Rollback, WASM, and Sandboxed Modding)
-
-- Once Waves B and C stop passing display lists and audio buffers through guest addresses, only the main loop and asset loader still call console OS primitives (`osCreateThread`, `osRecvMesg`, `osPiStartDma`, `osMapTLB`, or PS2 EE kernel / SIF / CDVD equivalents).
-- Replace cartridge or disc DMA with a layered native pack virtual filesystem in `code/qcommon/` (base extracted assets plus loose and `.pk3` / `.zip` mod overrides, zero raw ROM offsets or endian swapping at runtime).
-- Replace cooperative guest threads, virtual clocks, and VI / VBlank interrupt shims with one deterministic native fixed-timestep `SV_Frame` / `CL_Frame` loop decoupled from display refresh rate.
-- Delete guest RDRAM / TLB virtual address windows, Win32 placeholder reservations, and signal-handler register fault shims in favor of typed 64-bit native structs.
-- Unlocks deterministic state snapshots for client/server rollback netcode, zero-shim WebAssembly browser builds, and sandboxed modding.
-
-## Two Clean Code Milestones
-
-Both land in the Pre-Wave, before Wave A, because every wave check, replay and rollback leans on them.
-
-- **Seedable random seam:** Find every use of the game random generator and route it through one deterministic, seedable module. A test or replay pins the seed and gets identical draws, so a problem spot replays on demand. Draw counts are visible to tests.
-- **One timing module:** Unify frame rate caps, pacing, sleeps, menu periods, and frame unlock for menus and gameplay in one CakeUnbakeFramework module. It runs on a pure integer clock with a fake clock for tests, and no path keeps its own timer.
-
-## Mapping Phases to Port Roadmaps
-
-- **Phases 0 and 1 -> Port Gate 1:** Recompilation and Installers milestone.
-- **Phases 2 and 3 -> Port Gate 2:** 1.0 Native Port milestone, byte-exact across regional releases.
-- **Phase 4 (Waves A through D):** Hardware Shim Removal, high-framerate overhaul, Rollback Netcode, WebAssembly, and Sandboxed Modding milestones, with console save interoperability kept.
+- **Phases 0 and 1 to Port Gate 1:** Recompilation and installers.
+- **Phases 2 and 3 to Port Gate 2:** The 1.0 native port, byte exact across regional releases.
+- **Phases 3 through 6:** Shim removal, high frame rate overhaul, rollback netcode, browser builds and sandboxed modding, with console saves kept.
+- Faster builds through [Build Caching](Build-Caching) help every phase.

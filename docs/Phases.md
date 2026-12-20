@@ -1,12 +1,12 @@
 # Vertical Phases and Port Gates
 
-CakeUnbakeFramework enforces five vertical phases from binary extraction to zero shim modern overhaul. A phase closes only after every earlier phase passes.
+CakeUnbakeFramework enforces seven vertical phases (0 through 6) from binary extraction to a pure native engine. A phase closes only after every earlier phase passes.
 
-Documentation is a **continuous track starting in Phase 0 and iterating through every phase** under `docs/` (plain Markdown plus D2 diagrams mirrored one way to GitHub Wiki). Phase 4 leans directly on that accumulated quirk and subsystem documentation when removing console shims and overhauling original code.
+Documentation is a **continuous track from Phase 0 through every phase** under `docs/` (plain Markdown plus D2 diagrams mirrored one way to GitHub Wiki). Shim removal leans on that recorded quirk and subsystem documentation. Builds stay warm through [Build Caching](Build-Caching).
 
 ## Clean Code Milestones
 
-Every port reaches all of these before Phase 4 Wave A. Phases 0 through 3 record the evidence (where each generator, timer, projection matrix, and level loader lives), and Phase 4 lands the code.
+Every port reaches all of these before Phase 3 shim removal. Phases 0 through 3 record the evidence (where each generator, timer, projection matrix, and level loader lives), and Phases 3 through 6 land the code.
 
 - **Seedable random seam:** One deterministic, seedable module owns every draw of the game random generator, so automated tests pin a seed and replay a problem spot exactly.
 - **One timing module:** One CakeUnbakeFramework module owns frame rate caps, pacing, sleeps, menu periods, and decoupled frame rate unlock for menus and gameplay, with a fake clock for tests.
@@ -53,12 +53,23 @@ Every port reaches all of these before Phase 4 Wave A. Phases 0 through 3 record
 - **Docs (iterated):** Lock down asset and blob binary formats, data tables, fixed point math, frame timing, and subtle console hardware quirks proven by byte exact matching across regional editions.
 - **Port Gate 2 (Exact Native Port Cutover):** Cut the port repository over from fuzzy or recomp code to the 100% recreated, exact verified C source.
 
-## Phase 4: Shim Removal and Full Modern Overhaul
+## Phase 3 Shim Removal: Graphics
 
-- **Lean on Phase 0 through 3 docs:** Use the recorded hardware quirks, timing invariants, and format specs to safely delete the console hardware shim and overhaul console era native code without losing subtle original game behavior.
-- **Permanent console save interoperability:** Always preserve authentic console save and memory card formats (such as N64 Controller Pak and PS2 Memory Card images) across Phase 4 so saves stay directly interchangeable with real hardware, flashcarts, and emulators. Keep host-only preferences separate from console saves.
-- **Shader compile stutter strategy:** N64 RDP 2-cycle Color Combiner shims (Fast3D) are prone to lazy shader compile stutter; mitigate before cutover via startup shader prewarming or uber-shader fallback, then eliminate permanently in Wave B with a fixed-material native renderer. PS2 GS has far smaller combinatorics (`TFX`, `TCC`, CLUT, fixed alpha blend), so a compact uber-shader or small precompiled pipeline set avoids stutter even before Wave B completes.
-- **Dependency-ordered removal waves:** Execute shim removal in order: Wave A (UI and host input, preserving console save formats), Wave B (graphics pass by pass: HUD/menus, particles, world/actors into fixed-material `code/renderer/`), Wave C (audio and RSP/DSP microcode into native mixer), and Wave D (ROM/CD DMA to layered pack VFS, cooperative OS scheduler and VI clock to native `SV_Frame`/`CL_Frame`, and deleting RDRAM/TLB windows). Wave D unlocks rollback netcode, zero-shim WebAssembly, and sandboxed modding.
-- See [Phase 4 Shim Removal](Phase-4-Shim-Removal) and [Phase 4 Waves Diagram](diagrams/phase4-waves.d2) for the full wave breakdown and port roadmap mapping.
-- **Clean native UI and GFX:** [Native UI and GFX](Native-UI-GFX) sets the rule for Phases 3 and 4, including deterministic exhaustive prewarming (section 4).
-- Keep overhaul architecture diagrams and behavioral quirk notes current in `docs/` (mirrored one way to GitHub Wiki on `main` pushes).
+- Starts at Port Gate 2. Delete the console graphics shims through a native renderer, native UI, editable asset packs and restartable scene decoders.
+- Exit gate: zero graphics shim symbols and matching golden frames.
+
+## Phase 4: OS, Tick and Audio Off Display Interrupts
+
+- Move the OS, scheduler, simulation tick and audio off display interrupt timing onto a deterministic native loop and mixer.
+
+## Phase 5: Assets, Storage and Input Off the Bus
+
+- Move assets, storage and input off the console bus and controller shims. Authentic console saves stay readable and writable.
+
+## Phase 6: Pure Native Engine
+
+- Delete `shim/` completely. Only the permanent invariants (console save interoperability, installer kit, replay harnesses) remain.
+
+**Capture rule (every phase):** Keep screenshot and video capture machinery out of game code and port binaries. Visual capture runs externally from the host Wayland testbench, with zero X11 and zero in game capture code.
+
+See [Phase 4 Shim Removal](Phase-4-Shim-Removal) for the full contract of Phases 3 through 6, [Native UI and GFX](Native-UI-GFX) for the drawing rule and [Phase Shim Removal Diagram](diagrams/phase4-waves.d2) for the roadmap.

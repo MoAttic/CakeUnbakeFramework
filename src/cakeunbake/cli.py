@@ -16,6 +16,8 @@ from cakeunbake import plugin as plugins
 from cakeunbake.dig.base import DigInput
 from cakeunbake.dig.proposal import write_proposal
 from cakeunbake.dig.run import dig
+from cakeunbake.guard.cache import check as cache_check
+from cakeunbake.guard.cache import write_template
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
@@ -124,6 +126,18 @@ def cmd_lint(args: argparse.Namespace) -> int:
     if args.diff:
         _say([f.text() for f in failures] + [f"ratchet: {len(failures)} touched function smells new since {args.diff}"])
     return 1 if report.errors or failures else 0
+
+
+def cmd_cache(args: argparse.Namespace) -> int:
+    """Write the build cache template or check a tree against the five cache rules."""
+    root = Path(args.project).resolve() if args.project else Path.cwd()
+    if args.action == "template":
+        for path in write_template(root):
+            print(f"cache: wrote {path.relative_to(root)}")
+        return 0
+    findings = cache_check(root)
+    _say([f.text() for f in findings] + [f"cache: {len(findings)} findings"])
+    return 1 if findings else 0
 
 
 def cmd_spec(args: argparse.Namespace) -> int:
@@ -237,6 +251,10 @@ def parser() -> argparse.ArgumentParser:
         help="also fail when a function touched since REF gains any smell, whatever guard.budget holds",
     )
     lnt.set_defaults(run=cmd_lint)
+
+    ca = sub.add_parser("cache", help="build cache rules: write the CMake and CI template or check a tree")
+    ca.add_argument("action", choices=("template", "check"))
+    ca.set_defaults(run=cmd_cache)
 
     sc = sub.add_parser("spec", help="Markdown spec pages, Home.md and _Sidebar.md from the code docblocks")
     sc.add_argument("--out", metavar="DIR", help="the folder to write, spec under the project by default")

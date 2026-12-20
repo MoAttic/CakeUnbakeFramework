@@ -28,3 +28,9 @@ Phase 3 and Phase 4 menus scale to any display with these rules.
 - **Authentic chrome:** Build chrome from 9 slice (NinePatchRect) and container layouts. Corners, bevels and medallions keep a fixed aspect. Straight edge rails stretch on one axis only, and center panels fill dynamically.
 - **3D menu previews:** Derive embedded 3D preview viewports, scissors and aspect preserving cameras directly from the shared normalized bay rect.
 - **Responsive archetypes:** Group menus into archetypes that scale from 9:32 portrait through 4:3, 16:9, 21:9 and 64:9 up to 8K at high DPI.
+- **First boot HUD anchor:** When no settings file exists, center the HUD on ultrawide displays (aspect wider than 16:9) and use the four corner anchors on every other display. Persist the pick as an explicit setting (centered or corners). Never store an auto value, so the choice stays stable after the display changes.
+- **Safe zone inset:** A slider from 0 to 15 percent insets the normalized rect on every side. Clamp stored values to that range before any layout reads them.
+- **Infinite Hz transitions:** Drive UI transitions by delta time, never by frame count, so motion looks the same at 30, 60, 144, 240 or 1000 Hz and beyond. Set no fixed framerate cap. Use a linear step or the exponential damp `1 - exp(-rate * dt)`, and treat a non positive or non finite delta time as no progress.
+- **Obsidian black surround:** Paint everything outside the menu stage obsidian black, never a stretched or letterboxed copy of the art.
+- **Rail expansion:** Chrome built from 9 slice rails expands with the display up to 16:9. Wider displays such as 21:9 and 64:9 keep the 16:9 stage centered in the dark backdrop.
+- **Portrait reflow:** On portrait displays such as 9:32, stack the layout vertically. Put the 3D preview bays in a top row above the main pane or roster.

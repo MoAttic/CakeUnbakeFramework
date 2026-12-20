@@ -2,6 +2,7 @@
 - [Vertical Phases](Phases)
 - [Phase 4 Shim Removal](Phase-4-Shim-Removal)
 - [Build Caching](Build-Caching)
+- [Release Standard](Release-Standard)
 - [Organic Headers](Organic-Headers)
 - [Native UI and GFX](Native-UI-GFX)
 - [Standalone Decomp](Standalone-Decomp)

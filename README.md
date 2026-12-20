@@ -12,6 +12,8 @@ Python 3.12+, zero external dependencies. Run `cakeunbake --help` for commands (
 
 Five phases: hints, map, recreate, proof, port. `cakeunbake phase` reports them, `lint --diff <ref>` ratchets touched functions.
 
+Releases ship an Installer and a Portable archive, and every game extracts its media through one generic first run call. `cakeunbake release check` guards both, see `docs/Release-Standard.md`.
+
 ## License
 
 [GNU GPL v3 or later](LICENSE)

@@ -21,6 +21,7 @@ from cakeunbake.guard.cache import write_template
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
+from cakeunbake.guard.release import check as release_check
 from cakeunbake.guard.spec import project_sources, standalone_sources, write_pages
 from cakeunbake.host import HostError
 from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
@@ -140,6 +141,14 @@ def cmd_cache(args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
+def cmd_release(args: argparse.Namespace) -> int:
+    """Check a tree against the Installer plus Portable release standard."""
+    root = Path(args.project).resolve() if args.project else Path.cwd()
+    findings = release_check(root)
+    _say([f.text() for f in findings] + [f"release: {len(findings)} findings"])
+    return 1 if findings else 0
+
+
 def cmd_spec(args: argparse.Namespace) -> int:
     """Write Markdown spec pages from the docblocks of the game code."""
     root = Path(args.project).resolve() if args.project else None
@@ -255,6 +264,10 @@ def parser() -> argparse.ArgumentParser:
     ca = sub.add_parser("cache", help="build cache rules: write the CMake and CI template or check a tree")
     ca.add_argument("action", choices=("template", "check"))
     ca.set_defaults(run=cmd_cache)
+
+    rl = sub.add_parser("release", help="release standard: Installer plus Portable files and the Shimmy first run")
+    rl.add_argument("action", choices=("check",))
+    rl.set_defaults(run=cmd_release)
 
     sc = sub.add_parser("spec", help="Markdown spec pages, Home.md and _Sidebar.md from the code docblocks")
     sc.add_argument("--out", metavar="DIR", help="the folder to write, spec under the project by default")

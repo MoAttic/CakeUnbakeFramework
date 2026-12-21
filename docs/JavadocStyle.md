@@ -26,7 +26,7 @@ s32 ActorMove(Actor *actor, f32 speed) {
 
 ## Automated spec generation
 
-`cakeunbake spec [--out DIR] [--source DIR] [--check]` reuses the docblock parser of the rule. With `cakeunbake.toml` it scans the project units. Without one, on a standalone decomp, it auto detects `src/` or `Source/`, or takes `--source DIR`, and skips `lib/`, `sdk/`, `Sdk/` and `src/sdk/`. It writes one nested module page per source stem under `docs/Modules/`, with each function and struct, its summary, its `@behavior`, `@invariant`, `@bug`, `@hazard`, `@param`, `@return` and `@note` lines. It also writes `OriginalBugs.md`, `PointerHazards.md` and the marked blocks of `Home.md` and `_Sidebar.md`. `--check` writes nothing and fails when a file is stale. See the Code Sourced Handbook page.
+`cakeunbake spec [--out DIR] [--source DIR] [--check]` reuses the docblock parser of the rule. With `cakeunbake.toml` it scans the project units. Without one, on a standalone decomp, it scans every `include/` and `src/` folder, or takes `--source DIR`, and skips `lib/`, `sdk/`, `Sdk/` and `src/sdk/`. It pairs each header and source of one stem into one page of the mirrored `Source/` tree, with a Data and a Functions section for each function and struct, its summary, its `@behavior`, `@invariant`, `@bug`, `@hazard`, `@blob`, `@param`, `@return` and `@note` lines. It also writes `Header/Header.md`, `Blobs/Blobs.md` and the marked blocks of `Home.md` and `_Sidebar.md`. `--check` writes nothing and fails when a file is stale. See the Code Sourced Handbook page.
 
 ## Budget and ratchet
 

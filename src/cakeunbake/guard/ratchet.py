@@ -22,7 +22,8 @@ from pathlib import Path
 
 from cakeunbake.guard.cheats import type_names
 from cakeunbake.guard.lint import FileScan, Finding, is_library_path, scan_file, tracked_sources
-from cakeunbake.guard.source import HEADER_SUFFIXES, line_of
+from cakeunbake.guard.source import line_of
+from cakeunbake.language import is_header
 from cakeunbake.plugin import Plugin
 from cakeunbake.project import Project, ProjectError
 
@@ -81,7 +82,7 @@ def type_homes(project: Project) -> dict[str, set[str]]:
     homes: dict[str, set[str]] = {}
     for path in tracked_sources(project):
         rel = os.path.relpath(path, project.root)
-        if path.name.endswith(HEADER_SUFFIXES) and not is_library_path(project, path):
+        if is_header(path.name) and not is_library_path(project, path):
             for name, _ in type_names(path.read_text(encoding="utf-8", errors="replace")):
                 homes.setdefault(name, set()).add(rel)
     return homes

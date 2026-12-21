@@ -19,7 +19,8 @@ A rule MUST NOT have a switch. A bypass of one layer is caught by the next.
 - Every repository runs hygiene.
 - A decomp repository has `cakeunbake.toml`. It runs lint and the phase structure rules.
 - A port repository has a root `CMakeLists.txt`. It runs release, quality and cache.
-- A decomp or a port repository runs the wiki rules.
+- A decomp or a port repository runs the wiki rules and the spec freshness rules.
+- `cakeunbake plugins` prints the Console by Language matrix of the console and language plugins.
 
 The exit code MUST be 1 when any guard that ran has a finding.
 
@@ -28,6 +29,7 @@ The exit code MUST be 1 when any guard that ran has a finding.
 - A tree MUST NOT track a ROM, a disc image, a game binary or a binary over 1 MiB.
 - A tree MUST NOT track a private host name, a private address or an absolute host path.
 - A commit MUST be one `type(scope): subject` line. It MUST NOT carry an AI trailer.
+- A tracked text file and a commit message MUST NOT write an internal ruling number. Rule `hygiene.internal-ruling` has no waiver.
 - A port repository MUST NOT hold Python, JavaScript, Ruby, Perl, Lua, PHP, PowerShell or batch files.
 
 ## Release and quality rules
@@ -58,15 +60,12 @@ The exit code MUST be 1 when any guard that ran has a finding.
 
 ## Wiki rules
 
-- The repository MUST track Markdown pages under `docs/`. It MUST NOT track a `wiki/` folder.
-- Every page name MUST be strict PascalCase. `_Sidebar.md` is the only exception.
-- The repository MUST track `docs/Meta.md` and `.github/workflows/wiki-sync.yml`.
-- A basename MUST be unique across every subfolder of `docs/`.
-- The generated handbook MUST be fresh and every public function and struct MUST have `@behavior`.
-- `Home.md` MUST NOT have a Scope or Rules heading. It MUST link the ROM Map when `map_link` is set.
-- A normative page MUST use RFC 2119 keywords in capitals.
-- A sentence MUST NOT pass 25 words. A paragraph MUST NOT pass 120 words.
-- A page MUST NOT hold filler words, hype, shouting or rhetorical questions.
+The wiki guard reads the repository with the rules of [Meta](Meta). A finding names the rule and the line.
+A contributor MUST fix the finding and MUST NOT lower a rule to pass.
+
+A contributor MAY record a notable reverse engineering discovery or a recurring engine defect in the Findings folder.
+It is written by hand in a mechanical tone, and `cakeunbake spec` adds its navbar and its Related footer.
+The rules for the folder live in [Meta](Meta).
 
 ## The handoff workflow
 

@@ -1,35 +1,44 @@
 # Code Sourced Handbook
 
 This page is normative. The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
-The handbook of a repository is generated from the docblocks of its real C and C++ code.
+The binary anatomy of a repository is generated from the docblocks of its real C and C++ code.
+Where the generated files sit and how they are kept is set by [Meta](Meta).
 
 ## Tags
 
-- `@module text` MAY sit in any `/** */` block of a unit. It names what the unit is for. That block documents no symbol.
 - `@behavior text` MUST sit on every public function and every public struct. It states what the symbol does.
 - `@invariant text` MAY state what always holds around a symbol.
-- `@bug text` MUST mark a bug of the original game.
-- `@hazard text` MUST mark a pointer or memory hazard.
+- `@bug text` MUST mark a bug of the original game on the struct or function it affects.
+- `@hazard text` MUST mark a pointer or memory hazard on the struct or function it affects.
+- `@blob text` MAY name the span of the binary that a symbol owns.
 - A function, struct, union or enum MAY carry any of the tags above beside `@param`, `@return` and `@note`.
+- The `@module` tag is removed. A unit that still carries it MUST fail the run.
 
-A public function is any non static function definition. A public struct is a struct or union defined in a header.
+A public function is any non static function. A public struct is a struct or union defined in a header.
+A prototype with a docblock in a header is a function of its page. A definition of the same signature replaces it.
 
-## Generated files
+## Anatomy
 
-- `cakeunbake spec` MUST write one page per module under `docs/Modules/`.
-- A module is every unit that shares a folder and a stem, so `actor.h` and `actor.c` give one page.
-- Each source folder MUST become one nested layer folder. The leading `src` or `include` folder is dropped.
-- A page basename MUST be the PascalCase of the whole path, as in `GameActorAi.md` for `src/game/actor_ai.c`.
-- Two units that give one basename MUST fail the run. A path with no PascalCase form MUST fail it too.
-- `OriginalBugs.md` MUST list every `@bug` and `PointerHazards.md` MUST list every `@hazard`.
-- Each entry MUST link to the module page and the anchor of the symbol.
-- The block between the module markers in `Home.md` and `_Sidebar.md` MUST be generated as a nested list.
-- A layer MUST list its own modules first and its sub layers after, sorted by name.
+The generator reads every unit under the include and src folders, so the docblocks of a public header feed it.
+It skips any folder named `lib`, `sdk` or `Sdk`.
+
+- `Header` lists each header with its page and the symbols it declares.
+- `Blobs` lists every `@blob` tag with a link to its symbol.
+- `Artifacts` holds the overview SVG of a decomp.
+- `Source` mirrors the folders of the code. A header and a source of one stem make one PascalCase page.
+- Each source page has a Data section for structs, unions and enums, and a Functions section.
+- A `@bug` or `@hazard` prints right under the signature of the symbol it marks. No separate index lists them.
+- `Findings` holds hand written pages. The generator adds their navbar and footer.
+
+## Navigation
+
+- A source page starts with a navbar of Prev, Up and Next links. Up links Home.
+- A source page ends with a Related footer of Uses, Used By and Related Blobs.
+- Uses and Used By come from the real `#include` lines. Related Blobs come from the `@blob` tags.
 
 ## Gates
 
 - `cakeunbake spec --check` MUST fail with a nonzero exit when a generated file is stale, missing or left over.
 - `cakeunbake check` MUST run the same parity test, in the spec guard of every decomp and port.
 - `cakeunbake check` MUST fail on a public function or struct with no `@behavior` text.
-- `cakeunbake check` MUST fail on a repeated basename and on a missing `docs/Meta.md`.
-- A generated page MUST NOT be edited by hand. Run `cakeunbake spec` and commit the result.
+- A generated file MUST NOT be edited by hand. Run `cakeunbake spec` and commit the result.

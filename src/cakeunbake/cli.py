@@ -11,7 +11,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from cakeunbake import __version__, pipeline
+from cakeunbake import __version__, language, pipeline
 from cakeunbake import plugin as plugins
 from cakeunbake.dig.base import DigInput
 from cakeunbake.dig.proposal import write_proposal
@@ -23,7 +23,7 @@ from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import blockers, gate_lines, phases, structure_findings
 from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.guard.release import check as release_check
-from cakeunbake.guard.spec import DOCS, check_pages, project_sources, standalone_sources, write_pages
+from cakeunbake.guard.spec import DOCS, check_pages, overview_of, project_sources, standalone_sources, write_pages
 from cakeunbake.host import HostError
 from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
 from cakeunbake.phase1.load import load_program
@@ -46,9 +46,7 @@ def _say(lines: list[str]) -> None:
 
 
 def cmd_plugins(args: argparse.Namespace) -> int:
-    for name in plugins.available():
-        found = plugins.load(name)
-        print(f"{name}: {found.title}, {found.abi.processor} {found.abi.name}, hash of record {found.hash_algorithm}")
+    _say(language.matrix([plugins.load(name) for name in plugins.available()]))
     return 0
 
 
@@ -174,16 +172,17 @@ def cmd_spec(args: argparse.Namespace) -> int:
         except ProjectError:
             root = Path.cwd().resolve()
     source = (root / args.source).resolve() if args.source else None
+    overview = overview_of(load(root)) if (root / FILE_NAME).is_file() else None
     if (root / FILE_NAME).is_file() and source is None:
         sources = project_sources(load(root))
     else:
         sources = standalone_sources(root, source)
     out = Path(args.out).resolve() if args.out else root / DOCS
     if args.check:
-        findings = check_pages(root, sources, out)
+        findings = check_pages(root, sources, out, overview)
         _say([f.text() for f in findings] + [f"spec: {len(findings)} stale"])
         return 1 if findings else 0
-    _say(write_pages(root, sources, out))
+    _say(write_pages(root, sources, out, overview))
     return 0
 
 
@@ -231,7 +230,9 @@ def parser() -> argparse.ArgumentParser:
     top.add_argument("--project", help="the tree that holds cakeunbake.toml (default: this folder or one above)")
     sub = top.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("plugins", help="list the console plugins").set_defaults(run=cmd_plugins)
+    sub.add_parser(
+        "plugins", help="print the Console x Language matrix of the console and language plugins"
+    ).set_defaults(run=cmd_plugins)
 
     d = sub.add_parser("dig", help="phase 0: read every debug hint into table one and table two")
     d.add_argument("--version", dest="version", help="one version of the project")
@@ -300,10 +301,10 @@ def parser() -> argparse.ArgumentParser:
     ih = sub.add_parser("install-hooks", help="install the local pre-push hook that runs check")
     ih.set_defaults(run=cmd_install_hooks)
 
-    sc = sub.add_parser("spec", help="the nested module handbook, bug and hazard indexes, Home.md and _Sidebar.md")
+    sc = sub.add_parser("spec", help="the binary anatomy handbook: Header, Blobs, the Data and Functions trees")
     sc.add_argument("--out", metavar="DIR", help="the folder to write, docs under the project by default")
     sc.add_argument("--check", action="store_true", help="write nothing and fail when a generated file is stale")
-    sc.add_argument("--source", metavar="DIR", help="the code folder, src or Source under the project by default")
+    sc.add_argument("--source", metavar="DIR", help="one code folder, else every include and src folder")
     sc.set_defaults(run=cmd_spec)
 
     bl = sub.add_parser("blobs", help="phase 0: every byte of the image in one named span")

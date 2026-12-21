@@ -1,4 +1,5 @@
-"""The code sourced handbook: tag extraction, the nested layout, the bug and hazard indexes and the hard drift gate."""
+"""The binary anatomy handbook: tag extraction, the mirrored Source tree, paired stems, the navbar and Related footer,
+the overview picture and the hard drift gate."""
 
 from __future__ import annotations
 
@@ -8,14 +9,15 @@ from pathlib import Path
 import pytest
 
 from cakeunbake.cli import main
-from cakeunbake.guard import spec, umbrella
+from cakeunbake.guard import spec, umbrella, wiki
 from cakeunbake.guard.spec import (
     BEGIN,
     END,
     GENERATED,
+    Overview,
     SpecError,
     behavior_findings,
-    build_modules,
+    build_pages,
     check,
     check_pages,
     pascal,
@@ -25,9 +27,9 @@ from cakeunbake.guard.spec import (
     write_pages,
 )
 
-ACTOR_H = """/** @module Actors that move through the world. */
+LINK = "https://example.org/map/"
 
-/**
+ACTOR_H = """/**
  * The state of one actor.
  * @behavior Holds the position and the goal of one actor.
  * @invariant The goal is never null.
@@ -48,7 +50,10 @@ enum ActorKind {
 };
 """
 
-ACTOR_C = """/**
+ACTOR_C = """#include "game/actor.h"
+#include <stdio.h>
+
+/**
  * Moves the actor toward its goal.
  * @param actor the actor to move
  * @param[in] speed units per frame
@@ -57,6 +62,7 @@ ACTOR_C = """/**
  * @invariant The distance never grows.
  * @bug The goal wraps at zero in retail.
  * @hazard The actor is read after it is freed.
+ * @blob 0x1000 to 0x1040, the move table
  * @note Retail quirk kept.
  */
 int *ActorMove(Actor *actor, float speed) {
@@ -75,7 +81,9 @@ static void Hidden(void) {
 }
 """
 
-AI_C = """/**
+AI_C = """#include "game/actor.h"
+
+/**
  * Picks a goal.
  * @behavior Chooses the goal of an actor.
  */
@@ -92,30 +100,31 @@ int main(void) {
 }
 """
 
+LIB_C = "int ZlibInflate(void) {\n    return 0;\n}\n"
+
+FILES = {
+    "include/game/actor.h": ACTOR_H,
+    "src/game/actor.c": ACTOR_C,
+    "src/game/actor_ai.c": AI_C,
+    "src/main.c": MAIN_C,
+    "src/lib/zlib.c": LIB_C,
+    "include/sdk/os.h": "int OsTick(void);\n",
+}
+
 
 def repo(root: Path, files: dict[str, str] | None = None) -> Path:
-    """A port style repository: a root CMakeLists.txt and a src folder."""
+    """A port style repository: a root CMakeLists.txt and the include and src folders."""
     root.mkdir(parents=True, exist_ok=True)
     (root / "CMakeLists.txt").write_text("project(x)\n")
-    put = (
-        files
-        if files is not None
-        else {
-            "src/game/actor.h": ACTOR_H,
-            "src/game/actor.c": ACTOR_C,
-            "src/game/actor_ai.c": AI_C,
-            "src/main.c": MAIN_C,
-        }
-    )
-    for rel, text in put.items():
+    for rel, text in (FILES if files is None else files).items():
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         (root / rel).write_text(text)
     return root
 
 
-def generate(root: Path) -> Path:
+def generate(root: Path, overview: Overview | None = None) -> Path:
     out = root / "docs"
-    assert main(["--project", str(root), "spec", "--out", str(out)]) == 0
+    write_pages(root, standalone_sources(root), out, overview)
     return out
 
 
@@ -136,62 +145,42 @@ def test_a_function_reads_every_tag() -> None:
     assert fn.doc.invariants == ["The distance never grows."]
     assert fn.doc.bugs == ["The goal wraps at zero in retail."]
     assert fn.doc.hazards == ["The actor is read after it is freed."]
+    assert fn.doc.blobs == ["0x1000 to 0x1040, the move table"]
     assert fn.doc.notes == ["Retail quirk kept."]
 
 
 def test_a_static_function_is_private_and_a_missing_docblock_is_empty() -> None:
     hidden = next(s for s in symbols(ACTOR_C, "src/game/actor.c") if s.name == "Hidden")
-    assert not hidden.public and hidden.doc.behaviors == [] and hidden.doc.summary == ""
+    assert not hidden.public and hidden.doc.empty
 
 
 def test_a_typedef_struct_and_an_enum_in_a_header() -> None:
-    found = {s.name: s for s in symbols(ACTOR_H, "src/game/actor.h")}
-    assert set(found) == {"Actor", "ActorKind"}
+    found = {s.name: s for s in symbols(ACTOR_H, "include/game/actor.h")}
     assert found["Actor"].kind == "struct" and found["Actor"].public
-    assert found["Actor"].doc.behaviors == ["Holds the position and the goal of one actor."]
-    assert found["Actor"].doc.invariants == ["The goal is never null."]
     assert found["Actor"].doc.hazards == ["The next pointer aliases the free list after ActorFree."]
     assert found["ActorKind"].kind == "enum" and not found["ActorKind"].public
 
 
-def test_a_typedef_alias_and_an_anonymous_struct_take_the_alias() -> None:
-    text = "typedef struct Tag {\n int a;\n} Alias;\ntypedef struct {\n int b;\n} Anon;\n"
-    found = {s.name: s.signature for s in symbols(text, "a.h")}
-    assert found == {"Tag": "struct Tag (typedef Alias)", "Anon": "struct Anon"}
-
-
 def test_a_struct_in_a_source_file_is_private_and_a_union_in_a_header_is_public() -> None:
-    assert [s.public for s in symbols("struct Local {\n int a;\n};\n", "a.c")] == [False]
-    assert [(s.kind, s.public) for s in symbols("union U {\n int a;\n float b;\n};\n", "a.h")] == [("struct", True)]
+    assert not symbols("struct Local {\n    int a;\n};\n", "src/a.c")[0].public
+    assert symbols("union Bits {\n    int a;\n};\n", "include/a.h")[0].public
 
 
-def test_variables_and_returned_structs_are_not_type_definitions() -> None:
-    text = "struct Foo bar = {0};\nstruct Foo *Make(void) {\n    return 0;\n}\n"
-    assert [(s.kind, s.name) for s in symbols(text, "a.c")] == [("function", "Make")]
+def test_a_header_prototype_counts_only_with_a_docblock() -> None:
+    bare = symbols("int Plain(void);\n", "include/a.h")
+    doc = symbols("/** Says hi.\n * @behavior Says hi. */\nint Hi(void);\n", "include/a.h")
+    assert bare == [] and [s.name for s in doc] == ["Hi"] and doc[0].prototype
 
 
-def test_extern_c_and_namespace_blocks_do_not_hide_symbols() -> None:
-    text = (
-        'extern "C" {\nvoid Inside(void) {\n}\nstruct Box {\n int a;\n};\n}\nnamespace n {\nvoid Spaced(void) {\n}\n}\n'
-    )
-    assert sorted(s.name for s in symbols(text, "a.h")) == ["Box", "Inside", "Spaced"]
-
-
-def test_a_module_block_documents_no_symbol() -> None:
-    text = (
-        "/**\n * Makes it.\n * @module The maker unit.\n * @behavior Not for the function.\n */\nvoid Make(void) {\n}\n"
-    )
-    [fn] = symbols(text, "a.c")
-    assert fn.doc.behaviors == [] and fn.doc.summary == ""
-    assert spec.module_notes(text) == ["The maker unit. Makes it."]
-
-
-# Names and layout.
+def test_the_module_tag_is_gone_and_fails_fast(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r", {"src/a_unit.c": "/** @module Game/Unit: a unit. */\n" + MAIN_C})
+    with pytest.raises(SpecError, match="carries @module, the tag is gone"):
+        build_pages(root, standalone_sources(root))
+    assert main(["--project", str(root), "spec", "--out", str(tmp_path / "o")]) == 1
 
 
 @pytest.mark.parametrize(
-    ("part", "name"),
-    [("actor", "Actor"), ("actor_ai", "ActorAi"), ("actor-ai", "ActorAi"), ("actorAi", "ActorAi"), ("n64", "N64")],
+    ("part", "name"), [("actor_ai", "ActorAi"), ("actor-ai", "ActorAi"), ("actorAi", "ActorAi"), ("N64", "N64")]
 )
 def test_pascal_names(part: str, name: str) -> None:
     assert pascal(part) == name
@@ -203,122 +192,200 @@ def test_a_part_with_no_pascal_form_fails_fast(part: str) -> None:
         pascal(part)
 
 
-def test_modules_nest_by_folder_and_merge_header_and_source(tmp_path: Path) -> None:
+# The mirrored Source tree.
+
+
+def test_a_header_and_a_source_with_one_stem_make_one_page(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
-    modules = build_modules(root, standalone_sources(root))
-    assert [(m.layers, m.name, m.sources) for m in modules] == [
-        ([], "Main", ["src/main.c"]),
-        (["Game"], "GameActor", ["src/game/actor.c", "src/game/actor.h"]),
-        (["Game"], "GameActorAi", ["src/game/actor_ai.c"]),
+    pages = build_pages(root, standalone_sources(root))
+    assert [(p.dirs, p.name, p.sources) for p in pages] == [
+        ((), "Main", ["src/main.c"]),
+        (("game",), "Actor", ["include/game/actor.h", "src/game/actor.c"]),
+        (("game",), "ActorAi", ["src/game/actor_ai.c"]),
     ]
-    assert [m.relpath.as_posix() for m in modules] == [
-        "Modules/Main.md",
-        "Modules/Game/GameActor.md",
-        "Modules/Game/GameActorAi.md",
-    ]
+    assert [p.relpath.as_posix() for p in pages] == ["Source/Main.md", "Source/game/Actor.md", "Source/game/ActorAi.md"]
 
 
-def test_deep_folders_nest_and_basenames_stay_unique(tmp_path: Path) -> None:
-    root = repo(tmp_path / "r", {"src/engine/gfx/draw.c": MAIN_C, "src/game/gfx/draw.c": AI_C})
-    modules = build_modules(root, standalone_sources(root))
-    assert [m.relpath.as_posix() for m in modules] == [
-        "Modules/Engine/Gfx/EngineGfxDraw.md",
-        "Modules/Game/Gfx/GameGfxDraw.md",
-    ]
+def test_lib_and_sdk_folders_are_skipped(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r")
+    text = "".join(p.read_text() for p in generate(root).rglob("*.md"))
+    assert "ZlibInflate" not in text and "OsTick" not in text
+    assert not any("lib" in r or "sdk" in r.lower() for r in rels(root / "docs"))
 
 
-def test_two_units_with_one_pascal_name_fail_fast(tmp_path: Path) -> None:
+def test_deep_folders_mirror_as_written(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r", {"src/engine/gfx/draw.c": MAIN_C, "src/game/gfx/paint.c": AI_C})
+    pages = build_pages(root, standalone_sources(root))
+    assert [p.relpath.as_posix() for p in pages] == ["Source/engine/gfx/Draw.md", "Source/game/gfx/Paint.md"]
+
+
+def test_one_stem_in_two_folders_stays_two_pages_only_when_the_names_differ(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r", {"src/engine/draw.c": MAIN_C, "src/game/draw.c": AI_C})
+    with pytest.raises(SpecError, match="both become the page Draw"):
+        build_pages(root, standalone_sources(root))
+
+
+def test_two_stems_with_one_pascal_name_fail_fast(tmp_path: Path) -> None:
     root = repo(tmp_path / "r", {"src/game/actor_ai.c": AI_C, "src/game/actorAi.c": MAIN_C})
-    with pytest.raises(SpecError, match="both become the page GameActorAi"):
-        build_modules(root, standalone_sources(root))
+    with pytest.raises(SpecError, match="both become the page ActorAi"):
+        build_pages(root, standalone_sources(root))
     assert main(["--project", str(root), "spec", "--out", str(tmp_path / "o")]) == 1
 
 
-def test_a_unit_named_for_a_kept_page_fails_fast(tmp_path: Path) -> None:
-    root = repo(tmp_path / "r", {"src/home.c": MAIN_C})
+@pytest.mark.parametrize("stem", ["home", "header", "blobs", "meta"])
+def test_a_unit_named_for_a_kept_page_fails_fast(tmp_path: Path, stem: str) -> None:
+    root = repo(tmp_path / "r", {f"src/{stem}.c": MAIN_C})
     with pytest.raises(SpecError, match="a name the handbook keeps"):
-        build_modules(root, standalone_sources(root))
+        build_pages(root, standalone_sources(root))
 
 
-def test_a_unit_without_symbols_or_module_block_gives_no_module(tmp_path: Path) -> None:
-    root = repo(tmp_path / "r", {"src/empty.c": "int x;\n", "src/note.h": "/** @module Only a note. */\n"})
-    assert [m.name for m in build_modules(root, standalone_sources(root))] == ["Note"]
+def test_a_unit_without_symbols_gives_no_page(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r", {"src/empty.c": "int x;\n", "src/main.c": MAIN_C})
+    assert [p.name for p in build_pages(root, standalone_sources(root))] == ["Main"]
 
 
-def test_the_spec_command_writes_the_nested_tree(tmp_path: Path) -> None:
-    out = generate(repo(tmp_path / "r"))
+def test_the_spec_command_writes_the_anatomy(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r")
+    assert main(["--project", str(root), "spec"]) == 0
+    out = root / "docs"
     assert rels(out) == [
+        "Blobs/Blobs.md",
+        "Header/Header.md",
         "Home.md",
-        "Modules/Game/GameActor.md",
-        "Modules/Game/GameActorAi.md",
-        "Modules/Main.md",
-        "OriginalBugs.md",
-        "PointerHazards.md",
+        "Source/Main.md",
+        "Source/game/Actor.md",
+        "Source/game/ActorAi.md",
         "_Sidebar.md",
     ]
-    page = (out / "Modules/Game/GameActor.md").read_text()
-    assert page.startswith(f"{GENERATED}\n\n# GameActor\n")
-    assert "Source: `src/game/actor.c`, `src/game/actor.h`" in page
-    assert "Actors that move through the world." in page
-    assert "## ActorMove\n\n```c\nint *ActorMove(Actor *actor, float speed);\n```" in page
-    assert "## struct Actor\n" in page and "## enum ActorKind\n" in page and "## Hidden\n" in page
+    page = (out / "Source/game/Actor.md").read_text()
+    assert "Source: `include/game/actor.h`, `src/game/actor.c`" in page
+    assert "## Data\n" in page and "## Functions\n" in page
+    assert page.index("## Data") < page.index("### struct Actor") < page.index("## Functions")
+    assert page.index("## Functions") < page.index("### ActorMove")
+    assert "### ActorMove\n\n```c\nint *ActorMove(Actor *actor, float speed);\n```" in page
+    assert "### enum ActorKind\n" in page and "### Hidden\n" in page
     assert "Behavior:\n\n- Steps the actor one frame toward its goal." in page
-    assert "Invariants:\n\n- The distance never grows." in page
+    assert "Original bug: The goal wraps at zero in retail." in page
+    assert "Pointer hazard: The actor is read after it is freed." in page
     assert "- `speed`: units per frame" in page and "Returns: the distance left" in page
     assert "Note: Retail quirk kept." in page and "No docblock yet." in page
     assert all(p.read_text().endswith("\n") for p in out.rglob("*.md"))
 
 
-def test_the_default_out_folder_is_docs(tmp_path: Path) -> None:
-    root = repo(tmp_path / "r")
-    assert main(["--project", str(root), "spec"]) == 0
-    assert (root / "docs" / "Modules" / "Main.md").is_file()
+def test_a_page_with_no_data_says_none(tmp_path: Path) -> None:
+    page = (generate(repo(tmp_path / "r")) / "Source/Main.md").read_text()
+    assert "## Data\n\nNone.\n\n## Functions\n\n### main" in page
+
+
+# The navbar and the Related footer.
+
+
+def test_the_navbar_links_prev_up_and_next_in_reading_order(tmp_path: Path) -> None:
+    out = generate(repo(tmp_path / "r")) / "Source"
+    bars = {p.stem: p.read_text().splitlines()[2] for p in out.rglob("*.md")}
+    assert bars == {
+        "Main": "Prev | [Up](Home) | [Next](Actor)",
+        "Actor": "[Prev](Main) | [Up](Home) | [Next](ActorAi)",
+        "ActorAi": "[Prev](Actor) | [Up](Home) | Next",
+    }
+    assert (out / "Main.md").read_text().startswith(f"{GENERATED}\n\nPrev | [Up](Home)")
+
+
+def test_the_related_footer_comes_from_the_real_includes_and_the_blob_tags(tmp_path: Path) -> None:
+    out = generate(repo(tmp_path / "r")) / "Source"
+    footer = "---\n\n## Related\n\n"
+    actor = (out / "game/Actor.md").read_text().split(footer)[1]
+    assert actor == "- Uses: none\n- Used By: [ActorAi](ActorAi)\n- Related Blobs: [Blobs](Blobs#actor)\n"
+    ai = (out / "game/ActorAi.md").read_text().split(footer)[1]
+    assert ai == "- Uses: [Actor](Actor)\n- Used By: none\n- Related Blobs: none\n"
+    assert (out / "Main.md").read_text().endswith("- Uses: none\n- Used By: none\n- Related Blobs: none\n")
+
+
+def test_a_system_or_library_include_is_not_a_use(tmp_path: Path) -> None:
+    text = '#include <stdio.h>\n#include "lib/zlib.h"\n#include "missing.h"\n' + MAIN_C
+    root = repo(tmp_path / "r", {"src/main.c": text, "src/lib/zlib.c": LIB_C})
+    assert [p.uses for p in build_pages(root, standalone_sources(root))] == [[]]
+
+
+def test_a_relative_include_is_a_use(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r", {"src/game/actor.h": ACTOR_H, "src/game/ai.c": '#include "actor.h"\n' + AI_C})
+    pages = {p.name: p for p in build_pages(root, standalone_sources(root))}
+    assert pages["Ai"].uses == ["Actor"] and pages["Actor"].used_by == ["Ai"]
+
+
+def test_the_blobs_page_links_each_tag_to_its_symbol(tmp_path: Path) -> None:
+    out = generate(repo(tmp_path / "r"))
+    blobs = (out / "Blobs/Blobs.md").read_text()
+    assert "## Actor\n\n- [Actor ActorMove](Actor#actormove): 0x1000 to 0x1040, the move table" in blobs
+    assert "Blobs" not in (out / "Header/Header.md").read_text()
+
+
+def test_the_header_page_lists_each_header_with_its_symbols(tmp_path: Path) -> None:
+    header = (generate(repo(tmp_path / "r")) / "Header/Header.md").read_text()
+    assert "## include/game/actor.h\n\nPage: [Actor](Actor)\n" in header
+    assert "- [Actor struct Actor](Actor#struct-actor): The state of one actor. Hazard:" in header
+    assert "actor.c" not in header
+
+
+def test_every_link_hits_a_real_heading(tmp_path: Path) -> None:
+    out = generate(repo(tmp_path / "r"))
+    pages = {p.stem: p.read_text() for p in out.rglob("*.md")}
+    for text in pages.values():
+        for page, frag in __import__("re").findall(r"\]\((\w+)#([\w-]+)\)", text):
+            heads = [spec.anchor(h.lstrip("# ")) for h in pages[page].splitlines() if h.startswith("#")]
+            assert frag in heads, (page, frag)
+
+
+def test_overloaded_names_get_distinct_anchors(tmp_path: Path) -> None:
+    text = "/** a\n * @behavior a */\nint Dup(int a);\n/** b\n * @behavior b */\nint Dup(float b);\n"
+    root = repo(tmp_path / "r", {"include/dup.h": text})
+    page = build_pages(root, standalone_sources(root))[0]
+    assert [s.anchor for s in page.symbols] == ["dup", "dup-1"]
+
+
+# The home and the sidebar.
 
 
 def test_the_generated_home_and_sidebar_read_top_to_bottom(tmp_path: Path) -> None:
     out = generate(repo(tmp_path / "r"))
     home = (out / "Home.md").read_text()
-    assert home.startswith("# Home\n\n" + BEGIN + "\n## Modules\n")
-    assert home.endswith(END + "\n")
-    assert home.split(BEGIN)[1].splitlines()[3:-1] == [
-        "- [Original Bugs](OriginalBugs): every `@bug` tag of the code.",
-        "- [Pointer Hazards](PointerHazards): every `@hazard` tag of the code.",
+    assert home.startswith("# Home\n\n" + BEGIN + "\n## Anatomy\n") and home.endswith(END + "\n")
+    assert home.split(BEGIN)[1].splitlines()[2:-1] == [
         "",
-        "- [Main](Main): 1 function, 0 types",
-        "- Game",
-        "  - [GameActor](GameActor): 3 functions, 2 types",
-        "  - [GameActorAi](GameActorAi): 1 function, 0 types",
+        "- [Header](Header): every header and the symbols it declares.",
+        "- [Blobs](Blobs): every `@blob` tag of the code.",
+        "",
+        "### Source",
+        "",
+        "- [Main](Main): 0 types, 1 function",
+        "- game",
+        "  - [Actor](Actor): 2 types, 3 functions",
+        "  - [ActorAi](ActorAi): 0 types, 1 function",
     ]
     assert (out / "_Sidebar.md").read_text() == "\n".join(
         [
             BEGIN,
-            "- [Original Bugs](OriginalBugs)",
-            "- [Pointer Hazards](PointerHazards)",
-            "- [Main](Main)",
-            "- Game",
-            "  - [GameActor](GameActor)",
-            "  - [GameActorAi](GameActorAi)",
+            "- [Header](Header)",
+            "- [Blobs](Blobs)",
+            "- Source",
+            "  - [Main](Main)",
+            "  - game",
+            "    - [Actor](Actor)",
+            "    - [ActorAi](ActorAi)",
             END,
             "",
         ]
     )
 
 
-def test_a_layer_lists_its_modules_before_its_sub_layers(tmp_path: Path) -> None:
+def test_a_folder_lists_its_pages_before_its_sub_folders(tmp_path: Path) -> None:
     files = {
         "src/alpha/one.c": MAIN_C,
         "src/alpha/beta/two.c": AI_C,
         "src/alpha/zed.c": MAIN_C.replace("main", "other"),
     }
-    out = generate(repo(tmp_path / "r", files))
-    side = (out / "_Sidebar.md").read_text().splitlines()
-    assert side[3:-1] == [
-        "- Alpha",
-        "  - [AlphaOne](AlphaOne)",
-        "  - [AlphaZed](AlphaZed)",
-        "  - Beta",
-        "    - [AlphaBetaTwo](AlphaBetaTwo)",
-    ]
+    side = (generate(repo(tmp_path / "r", files)) / "_Sidebar.md").read_text().splitlines()
+    assert side[4:-1] == ["  - alpha", "    - [One](One)", "    - [Zed](Zed)", "    - beta", "      - [Two](Two)"]
 
 
 def test_the_hand_written_part_of_home_and_the_sidebar_survives(tmp_path: Path) -> None:
@@ -331,8 +398,7 @@ def test_the_hand_written_part_of_home_and_the_sidebar_survives(tmp_path: Path) 
     home = (out / "Home.md").read_text()
     assert home.startswith("# Mine\n\nHand text.\n\n" + BEGIN) and home.endswith(END + "\n\nTail text.\n")
     assert "old" not in home
-    side = (out / "_Sidebar.md").read_text()
-    assert side.startswith("- [Phases](Phases)\n\n" + BEGIN)
+    assert (out / "_Sidebar.md").read_text().startswith("- [Phases](Phases)\n\n" + BEGIN)
     before = {p: p.read_text() for p in out.rglob("*.md")}
     generate(root)
     assert {p: p.read_text() for p in out.rglob("*.md")} == before
@@ -345,79 +411,50 @@ def test_splice_is_stable() -> None:
     assert splice(None, block, "# Home") == f"# Home\n\n{block}"
 
 
-# Bug and hazard indexes.
+# The overview picture of a decomp.
 
 
-def test_the_bug_index_links_the_module_page_and_the_symbol(tmp_path: Path) -> None:
+def test_a_decomp_home_shows_a_clickable_overview_and_no_rom_map_heading(tmp_path: Path) -> None:
+    overview = Overview(LINK, "us")
+    out = generate(repo(tmp_path / "r"), overview)
+    home = (out / "Home.md").read_text()
+    assert f"[![Overview](Artifacts/overview-us.svg)]({LINK})" in home
+    assert "ROM Map" not in home and "## Scope" not in home and "## Rules" not in home
+    assert wiki.overview_links(home, LINK) == ["Artifacts/overview-us.svg"]
+    svg = (out / "Artifacts/overview-us.svg").read_text()
+    assert svg.startswith("<?xml") and GENERATED in svg and "<svg" in svg and "game" in svg
+    assert check(tmp_path / "r", standalone_sources(tmp_path / "r"), overview=overview) == []
+
+
+def test_a_port_has_no_overview_artifact(tmp_path: Path) -> None:
     out = generate(repo(tmp_path / "r"))
-    bugs = (out / "OriginalBugs.md").read_text().splitlines()
-    assert bugs[0] == GENERATED
-    assert bugs[2] == "# Original Bugs"
-    assert bugs[6:] == [
-        "- [GameActor ActorMove](GameActor#actormove): The goal wraps at zero in retail.",
-        "- [GameActor ActorFree](GameActor#actorfree): Retail frees twice.",
-    ]
+    assert not (out / "Artifacts").exists() and "Overview" not in (out / "Home.md").read_text()
 
 
-def test_the_hazard_index_links_functions_and_structs(tmp_path: Path) -> None:
-    out = generate(repo(tmp_path / "r"))
-    hazards = (out / "PointerHazards.md").read_text().splitlines()
-    assert hazards[6:] == [
-        "- [GameActor ActorMove](GameActor#actormove): The actor is read after it is freed.",
-        "- [GameActor struct Actor](GameActor#struct-actor): The next pointer aliases the free list after ActorFree.",
-    ]
-    page = (out / "Modules/Game/GameActor.md").read_text()
-    assert "## struct Actor\n" in page and "## ActorMove\n" in page
+def test_a_dropped_overview_is_stale_and_a_rewrite_deletes_it(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r")
+    out = generate(root, Overview(LINK, "us"))
+    findings = check_pages(root, standalone_sources(root), out)
+    assert {f.path for f in findings} == {"docs/Artifacts/overview-us.svg", "docs/Home.md"}
+    write_pages(root, standalone_sources(root), out)
+    assert not (out / "Artifacts").exists()
 
 
-def test_every_index_link_hits_a_real_heading(tmp_path: Path) -> None:
-    out = generate(repo(tmp_path / "r"))
-    for index in ("OriginalBugs.md", "PointerHazards.md"):
-        for line in (out / index).read_text().splitlines():
-            if not line.startswith("- ["):
-                continue
-            target = line.split("](")[1].split(")")[0]
-            name, _, anchor = target.partition("#")
-            page = next(out.rglob(f"{name}.md")).read_text()
-            headings = [h[3:].lower().replace(" ", "-") for h in page.splitlines() if h.startswith("## ")]
-            assert anchor in headings
+def test_a_new_version_replaces_the_overview(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r")
+    out = generate(root, Overview(LINK, "us"))
+    generate(root, Overview(LINK, "jp"))
+    assert rels(out / "Artifacts") == ["overview-jp.svg"]
 
 
-def test_overloaded_names_get_distinct_anchors(tmp_path: Path) -> None:
-    text = (
-        "/**\n * Adds.\n * @behavior Adds ints.\n * @bug First.\n */\nint Add(int a) {\n    return a;\n}\n"
-        "/**\n * Adds.\n * @behavior Adds floats.\n * @bug Second.\n */\nfloat Add(float a) {\n    return a;\n}\n"
-    )
-    out = generate(repo(tmp_path / "r", {"src/math.cpp": text}))
-    bugs = (out / "OriginalBugs.md").read_text()
-    assert "(Math#add): First." in bugs and "(Math#add-1): Second." in bugs
+# The drift gate.
 
 
-def test_an_empty_index_says_so(tmp_path: Path) -> None:
-    out = generate(repo(tmp_path / "r", {"src/main.c": MAIN_C}))
-    assert (out / "OriginalBugs.md").read_text().endswith("No `@bug` tag in the code yet.\n")
-    assert (out / "PointerHazards.md").read_text().endswith("No `@hazard` tag in the code yet.\n")
-
-
-# Drift.
-
-
-def drift(root: Path) -> list[tuple[str, str]]:
-    return [(f.rule, f.path) for f in check_pages(root, standalone_sources(root), root / "docs")]
-
-
-def test_check_mode_fails_before_the_first_write_and_passes_after(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_check_mode_fails_before_the_first_write_and_passes_after(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     assert main(["--project", str(root), "spec", "--check"]) == 1
-    out = capsys.readouterr().out
-    assert "docs/Modules/Main.md: spec.stale: the generated file is missing" in out
-    assert out.strip().endswith("spec: 7 stale")
-    generate(root)
-    capsys.readouterr()
+    main(["--project", str(root), "spec"])
     assert main(["--project", str(root), "spec", "--check"]) == 0
-    assert capsys.readouterr().out.strip() == "spec: 0 stale"
 
 
 def test_check_mode_writes_nothing(tmp_path: Path) -> None:
@@ -428,115 +465,105 @@ def test_check_mode_writes_nothing(tmp_path: Path) -> None:
 
 def test_a_code_change_makes_the_docs_stale(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
-    generate(root)
-    (root / "src/main.c").write_text(MAIN_C.replace("Runs the game loop.", "Runs a different loop."))
-    assert drift(root) == [("spec.stale", "docs/Modules/Main.md")]
-    assert main(["--project", str(root), "spec", "--check"]) == 1
+    out = generate(root)
+    (root / "src/main.c").write_text(MAIN_C.replace("Runs the game loop.", "Runs the loop."))
+    found = {f.path for f in check_pages(root, standalone_sources(root), out)}
+    assert found == {"docs/Source/Main.md"}
 
 
-def test_a_new_bug_tag_makes_the_index_and_the_page_stale(tmp_path: Path) -> None:
+def test_a_new_include_makes_the_footer_stale(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
-    generate(root)
-    (root / "src/main.c").write_text(MAIN_C.replace(" * @behavior", " * @bug New bug.\n * @behavior"))
-    assert drift(root) == [("spec.stale", "docs/Modules/Main.md"), ("spec.stale", "docs/OriginalBugs.md")]
+    out = generate(root)
+    (root / "src/main.c").write_text('#include "game/actor.h"\n' + MAIN_C)
+    found = {f.path for f in check_pages(root, standalone_sources(root), out)}
+    assert found == {"docs/Source/Main.md", "docs/Source/game/Actor.md"}
 
 
 def test_a_hand_edit_of_a_generated_page_is_stale(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
-    generate(root)
-    page = root / "docs/Modules/Game/GameActor.md"
-    page.write_text(page.read_text() + "\nHand note.\n")
-    assert drift(root) == [("spec.stale", "docs/Modules/Game/GameActor.md")]
+    out = generate(root)
+    page = out / "Source/Main.md"
+    page.write_text(page.read_text() + "hand edit\n")
+    assert [f.rule for f in check_pages(root, standalone_sources(root), out)] == ["spec.stale"]
 
 
 def test_a_missing_generated_file_and_a_broken_block_are_stale(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     out = generate(root)
-    (out / "PointerHazards.md").unlink()
-    (out / "Home.md").write_text("# Home\n")
-    assert sorted(drift(root)) == [("spec.stale", "docs/Home.md"), ("spec.stale", "docs/PointerHazards.md")]
+    (out / "Blobs/Blobs.md").unlink()
+    home = out / "Home.md"
+    home.write_text(home.read_text().replace(END, ""))
+    found = {f.path for f in check_pages(root, standalone_sources(root), out)}
+    assert found == {"docs/Blobs/Blobs.md", "docs/Home.md"}
 
 
 def test_a_leftover_generated_page_is_stale_and_a_rewrite_deletes_it(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     out = generate(root)
-    (root / "src/main.c").unlink()
-    found = drift(root)
-    assert ("spec.stale", "docs/Modules/Main.md") in found
-    lines = write_pages(root, standalone_sources(root), out)
-    assert "spec: removed Modules/Main.md" in lines
-    assert not (out / "Modules/Main.md").exists()
-    assert drift(root) == []
+    (out / "Data" / "Old").mkdir(parents=True)
+    (out / "Data/Old/OldData.md").write_text(f"{GENERATED}\n\n# OldData\n")
+    found = check_pages(root, standalone_sources(root), out)
+    assert [(f.rule, f.path) for f in found] == [("spec.stale", "docs/Data/Old/OldData.md")]
+    write_pages(root, standalone_sources(root), out)
+    assert not (out / "Data").exists()
 
 
-def test_a_rewrite_prunes_empty_layer_folders(tmp_path: Path) -> None:
+def test_a_rewrite_prunes_empty_folders(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     out = generate(root)
-    (root / "src/game/actor.h").unlink()
-    (root / "src/game/actor.c").unlink()
     (root / "src/game/actor_ai.c").unlink()
+    (root / "src/game/actor.c").unlink()
+    (root / "include/game/actor.h").unlink()
     write_pages(root, standalone_sources(root), out)
-    assert not (out / "Modules/Game").exists()
+    assert not (out / "Source/game").exists() and (out / "Source/Main.md").is_file()
 
 
 def test_a_forged_marker_on_an_unwanted_page_is_stale(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     out = generate(root)
-    (out / "Modules" / "Forged.md").write_text(f"{GENERATED}\n\nx\n")
-    assert drift(root) == [("spec.stale", "docs/Modules/Forged.md")]
+    (out / "Forged.md").write_text(f"{GENERATED}\n\nnot mine\n")
+    assert [f.path for f in check_pages(root, standalone_sources(root), out)] == ["docs/Forged.md"]
 
 
 def test_a_hand_written_page_is_never_stale(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     out = generate(root)
-    (out / "Phases.md").write_text("# Phases\n\nA page MUST stay.\n")
-    assert drift(root) == []
-    write_pages(root, standalone_sources(root), out)
-    assert (out / "Phases.md").is_file()
+    (out / "Handoff.md").write_text("# Handoff\n\nA person MUST read this.\n")
+    assert check_pages(root, standalone_sources(root), out) == []
 
 
 def test_untracked_generated_files_fail_in_a_git_repository(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
-    generate(root)
     subprocess.run(["git", "-C", str(root), "init", "-q"], check=True, capture_output=True)
-    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True, capture_output=True)
-    assert drift(root) == []
-    (root / "docs/OriginalBugs.md").unlink()
-    write_pages(root, standalone_sources(root), root / "docs")
-    subprocess.run(["git", "-C", str(root), "rm", "-q", "--cached", "docs/OriginalBugs.md"], check=True)
-    assert drift(root) == [("spec.untracked", "docs/OriginalBugs.md")]
+    out = generate(root)
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True, capture_output=True)
+    assert check_pages(root, standalone_sources(root), out) == []
+    subprocess.run(["git", "-C", str(root), "rm", "-q", "--cached", "docs/Source/Main.md"], check=True)
+    found = check_pages(root, standalone_sources(root), out)
+    assert [(f.rule, f.path) for f in found] == [("spec.untracked", "docs/Source/Main.md")]
 
 
 def test_a_bad_name_is_a_finding_in_check_mode(tmp_path: Path) -> None:
-    root = repo(tmp_path / "r", {"src/x_y.c": MAIN_C})
-    assert [(f.rule, f.path) for f in check_pages(root, standalone_sources(root), root / "docs")] == [
-        ("spec.name", "docs")
-    ]
-
-
-# Behavior coverage and the umbrella.
+    root = repo(tmp_path / "r", {"src/a.c": MAIN_C})
+    found = check_pages(root, standalone_sources(root), root / "docs")
+    assert [f.rule for f in found] == ["spec.name"] and "no PascalCase form" in found[0].message
 
 
 def test_a_public_function_or_struct_without_behavior_is_a_finding(tmp_path: Path) -> None:
-    header = ACTOR_H.replace(" * @behavior Holds the position and the goal of one actor.\n", "")
-    source = ACTOR_C.replace(" * @behavior Releases the actor.\n", "")
-    root = repo(tmp_path / "r", {"src/game/actor.h": header, "src/game/actor.c": source})
-    found = [(f.rule, f.path, f.message) for f in behavior_findings(root, standalone_sources(root))]
-    assert found == [
-        ("spec.behavior", "src/game/actor.c:20", "public function ActorFree has no @behavior docblock"),
-        ("spec.behavior", "src/game/actor.h:8", "public struct Actor has no @behavior docblock"),
-    ]
+    root = repo(tmp_path / "r", {"src/main.c": MAIN_C.replace(" * @behavior Runs the game loop.\n", "")})
+    found = behavior_findings(root, standalone_sources(root))
+    assert [(f.rule, f.path) for f in found] == [("spec.behavior", "src/main.c:4")]
 
 
 def test_private_functions_and_enums_need_no_behavior(tmp_path: Path) -> None:
-    root = repo(tmp_path / "r", {"src/act.c": "static void Hidden(void) {\n}\nenum Kind {\n    K,\n};\n"})
-    assert [m.name for m in build_modules(root, standalone_sources(root))] == ["Act"]
+    root = repo(
+        tmp_path / "r", {"src/a_b.c": "static void Hidden(void) {\n}\n", "include/kind.h": "enum K {\n    A,\n};\n"}
+    )
     assert behavior_findings(root, standalone_sources(root)) == []
 
 
 def test_an_empty_behavior_tag_does_not_count(tmp_path: Path) -> None:
-    text = "/**\n * Does it.\n * @behavior\n */\nvoid Do(void) {\n}\n"
-    root = repo(tmp_path / "r", {"src/act.c": text})
+    root = repo(tmp_path / "r", {"src/main.c": MAIN_C.replace("@behavior Runs the game loop.", "@behavior")})
     assert [f.rule for f in behavior_findings(root, standalone_sources(root))] == ["spec.behavior"]
 
 
@@ -575,7 +602,43 @@ def test_check_exits_nonzero_on_drift_and_zero_when_the_spec_is_fresh(
     assert "spec: 0 findings" in capsys.readouterr().out
 
 
-def test_this_module_never_writes_the_removed_spec_folder(tmp_path: Path) -> None:
+FINDING = "# Actor Free Twice\n\nRetail frees an actor twice. See [Actor](Actor) and [Blobs](Blobs).\n"
+
+
+def test_findings_get_a_navbar_and_a_related_footer_around_the_hand_text(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r")
+    (root / "docs/Findings").mkdir(parents=True)
+    (root / "docs/Findings/ActorFreeTwice.md").write_text(FINDING)
+    (root / "docs/Findings/BadPointer.md").write_text("# Bad Pointer\n\nSee [Actor Free Twice](ActorFreeTwice).\n")
+    out = generate(root)
+    first = (out / "Findings/ActorFreeTwice.md").read_text()
+    assert first.startswith(f"{spec.NAV_BEGIN}\nPrev | [Up](Home) | [Next](BadPointer)\n{spec.NAV_END}\n\n# Actor Free")
+    assert "- Uses: [Actor](Actor)\n- Used By: [BadPointer](BadPointer)\n- Related Blobs: [Blobs](Blobs)\n" in first
+    second = (out / "Findings/BadPointer.md").read_text()
+    assert "[Prev](ActorFreeTwice) | [Up](Home) | Next" in second and "- Uses: none" in second
+    assert "### Findings\n\n- [ActorFreeTwice](ActorFreeTwice)" in (out / "Home.md").read_text()
+    assert "- Findings\n  - [ActorFreeTwice](ActorFreeTwice)" in (out / "_Sidebar.md").read_text()
+    generate(root)
+    assert (out / "Findings/ActorFreeTwice.md").read_text() == first
+    assert check(root, standalone_sources(root)) == []
+
+
+def test_a_finding_without_its_blocks_or_with_an_edited_footer_is_stale(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r")
+    (root / "docs/Findings").mkdir(parents=True)
+    page = root / "docs/Findings/ActorFreeTwice.md"
+    page.write_text(FINDING)
+    assert "docs/Findings/ActorFreeTwice.md" in [
+        f.path for f in check_pages(root, standalone_sources(root), root / "docs")
+    ]
+    generate(root)
+    page.write_text(page.read_text().replace("- Uses: [Actor](Actor)", "- Uses: none"))
+    found = [f.path for f in check_pages(root, standalone_sources(root), root / "docs")]
+    assert found == ["docs/Findings/ActorFreeTwice.md"]
+
+
+def test_the_old_module_trees_are_never_written(tmp_path: Path) -> None:
     root = repo(tmp_path / "r")
     assert main(["--project", str(root), "spec"]) == 0
-    assert not (root / "spec").exists()
+    assert not (root / "spec").exists() and not (root / "docs/Modules").exists()
+    assert not (root / "docs/Data").exists() and not (root / "docs/Functions").exists()

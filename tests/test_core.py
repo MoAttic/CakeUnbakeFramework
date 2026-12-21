@@ -75,8 +75,8 @@ def test_cli_without_a_project(
     assert "no cakeunbake.toml" in capsys.readouterr().err
     assert main(["plugins"]) == 0
     out = capsys.readouterr().out
-    assert "n64: Nintendo 64, vr4300 o32, hash of record sha1" in out
-    assert "ps2: PlayStation 2, r5900 eabi, hash of record sha256" in out
+    assert out.startswith("Console x Language\n")
+    assert "Nintendo 64" in out and "PlayStation 2" in out
 
 
 def test_removed_commands_are_gone(n64_tree: Tree) -> None:

@@ -98,7 +98,9 @@ def run(root: Path) -> list[Outcome]:
             "spec",
             traits.decomp or traits.port,
             "neither a decomp nor a port repository",
-            lambda: spec.check(root, _spec_sources(root, traits)),
+            lambda: spec.check(
+                root, _spec_sources(root, traits), overview=spec.overview_of(load(root)) if traits.decomp else None
+            ),
         ),
     ]
     out: list[Outcome] = []

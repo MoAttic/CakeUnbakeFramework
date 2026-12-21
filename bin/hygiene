@@ -27,7 +27,10 @@ if [[ ${#text[@]} -gt 0 ]]; then
     if grep -nE '(^|[^A-Za-z0-9_.-])/(home|mnt|Users|opt|srv)/' "${text[@]}"; then
         echo "hygiene: an absolute host path is tracked"; status=1
     fi
-    if grep -niE '\b(chatgpt|openai|copilot)\b|\bclaude\b|\.internal\b|\b10\.[0-9]+\.[0-9]+\.[0-9]+\b|\b192\.168\.' "${text[@]}"; then
+    if grep -niE 'rul''ing[[:space:]#:.-]{0,3}[0-9]' "${text[@]}"; then
+        echo "hygiene.internal-ruling: an internal ruling number is tracked"; status=1
+    fi
+    if grep -niE '\b(chatgpt|openai|copilot)\b|\bclaude\b|\.internal([^A-Za-z0-9_-]|$)|\b10\.[0-9]+\.[0-9]+\.[0-9]+\b|\b192\.168\.' "${text[@]}"; then
         echo "hygiene: a tool name, a private host name or a private address is tracked"; status=1
     fi
 fi

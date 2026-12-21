@@ -19,6 +19,11 @@ cakeunbake = "cakeunbake.cli:main"
 n64 = "cakeunbake.plugins.n64:plugin"
 ps2 = "cakeunbake.plugins.ps2:plugin"
 
+[project.entry-points."cakeunbake.languages"]
+c = "cakeunbake.language:C"
+cpp = "cakeunbake.language:CPP"
+asm = "cakeunbake.language:ASM"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
 

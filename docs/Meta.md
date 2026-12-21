@@ -1,14 +1,21 @@
 # Meta
 
 This page is normative. The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
-`docs/Meta.md` is the one meta page. A repository MUST track it.
+`docs/Meta.md` is the sole documentation rules file. A repository MUST track it.
+Every rule about how documentation is written, named, generated or kept MUST live on this page and on no other.
+`cakeunbake check` MUST fail rule `wiki.no-meta-leak` on a page outside `Meta.md` that holds such a rule.
 
 ## Folder
 
 - All documentation MUST live in `docs/`. It is the single canonical folder.
 - A tracked `wiki/` folder MUST NOT exist.
 - The wiki sync workflow MUST publish `docs/` to the wiki. It MUST NOT publish another folder.
-- Subfolders of `docs/` MAY nest to any depth. Generated module pages live under `docs/Modules/`.
+- `docs/` MUST track `Home.md`, `_Sidebar.md` and `Meta.md`.
+- A repository with code under include or src MUST track `docs/Header/`, `docs/Blobs/` and `docs/Source/`.
+- `docs/Artifacts/` holds every svg and json file. A loose svg or json file in the docs root MUST fail `wiki.artifacts`.
+- `docs/Source/` MUST mirror the include and src folders 1 to 1. A folder with no counterpart MUST fail `wiki.source-mirror`.
+- `docs/Findings/` MAY exist. It is the only folder of human authored discoveries.
+- Other subfolders of `docs/` MAY nest to any depth.
 
 ## File names
 
@@ -21,17 +28,36 @@ This page is normative. The key words MUST, MUST NOT, SHOULD and MAY are used as
 
 ## Generated pages
 
-- `cakeunbake spec` MUST write `docs/Modules/`, `OriginalBugs.md` and `PointerHazards.md` from the docblocks of the code.
+- `cakeunbake spec` MUST read every unit under the include and src folders, headers and sources alike.
+- It MUST skip every folder named `lib`, `sdk` or `Sdk`.
+- It MUST pair a header and a source of one stem and one folder into one PascalCase page under `docs/Source/`.
+- A source page MUST hold a Data section and a Functions section.
+- It MUST write `docs/Header/Header.md` and `docs/Blobs/Blobs.md`.
+- A source page MUST open with a navbar of Prev, Up and Next links.
+- A source page MUST close with a Related footer of Uses, Used By and Related Blobs.
+- Uses and Used By MUST come from the real include lines. Related Blobs MUST come from the `@blob` tags.
+- `@bug` and `@hazard` notes MUST print on the struct or function they mark. No separate index page exists.
 - A generated page starts with the generated marker. A person MUST NOT edit it.
 - The block between the module markers of `Home.md` and `_Sidebar.md` is generated. The rest is hand written.
-- `cakeunbake check` MUST fail when a generated file is stale, missing or left over.
+- `cakeunbake spec --check` MUST fail with a nonzero exit when a generated file is stale, missing or left over.
+- `cakeunbake check` MUST run the same parity test.
 - Every public function and struct MUST carry a `@behavior` docblock.
+
+## Findings
+
+- A finding records a notable reverse engineering discovery or a recurring engine defect.
+- A finding MUST be written by a person, in a mechanical tone, with facts and no opinion.
+- A finding MUST pass the wiki prose rules and the PascalCase name rule.
+- A finding MUST NOT hold a documentation rule.
+- `cakeunbake spec` MUST keep the hand text and add a navbar block on top and a Related footer block at the bottom.
+- The Related footer MUST list the source pages the finding links, the findings that link it, and the Blobs link.
 
 ## Home page
 
 - `Home.md` MUST be a crisp guide breakdown. It MUST list each page with one short line.
-- `Home.md` MUST NOT have a heading named Scope or Rules.
-- When `map_link` is set in `cakeunbake.toml`, `Home.md` MUST link to it with the text `ROM Map`.
+- `Home.md` MUST NOT have a heading named Scope, Rules or ROM Map.
+- When `map_link` is set in `cakeunbake.toml`, `Home.md` MUST show the overview SVG as an inline link to it.
+- The link MUST read `[![Overview](Artifacts/overview-<version>.svg)](<map_link>)`. The `<a><img></a>` form is also valid.
 - `_Sidebar.md` MUST link every page.
 
 ## Wording
@@ -41,6 +67,7 @@ This page is normative. The key words MUST, MUST NOT, SHOULD and MAY are used as
 - A sentence SHOULD be imperative and technical.
 - A page MUST NOT use filler words, marketing hype, shouting or rhetorical questions.
 - A page MUST NOT hedge. Write the rule, not a guess.
+- A page and a commit message MUST NOT write an internal ruling number.
 
 ## Maintenance
 

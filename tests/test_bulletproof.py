@@ -259,6 +259,34 @@ def test_the_banned_word_is_refused_in_any_text_file(tmp_path: Path, suffix: str
     assert [(f.rule, f.path) for f in hygiene.check(tmp_path)] == [("hygiene.banned-word", "notes.txt:2")]
 
 
+RULING = "rul" + "ing"
+
+
+@pytest.mark.parametrize(
+    "text", [f"{RULING} 2187", f"{RULING.upper()} 5", f"see {RULING.title()} #12 here", f"{RULING}-9"]
+)
+def test_an_internal_ruling_number_is_refused_in_any_tracked_text(tmp_path: Path, text: str) -> None:
+    (tmp_path / "notes.md").write_text(f"ok\nper {text}\n")
+    assert [(f.rule, f.path) for f in hygiene.check(tmp_path)] == [("hygiene.internal-ruling", "notes.md:2")]
+
+
+@pytest.mark.parametrize("text", [f"the {RULING} is final", f"a {RULING}s page", "ruled 3 times"])
+def test_a_ruling_without_digits_is_fine(tmp_path: Path, text: str) -> None:
+    (tmp_path / "notes.md").write_text(text + "\n")
+    assert hygiene.check(tmp_path) == []
+
+
+def test_an_internal_ruling_number_in_a_commit_message_is_refused() -> None:
+    for message in (f"feat(guard): follow {RULING} 2187\n", f"feat(guard): add\n\n{RULING.upper()} 7\n"):
+        assert "hygiene.internal-ruling" in [f.rule for f in hygiene.message_findings("a" * 40, message)]
+    assert hygiene.message_findings("a" * 40, f"feat(guard): the {RULING} stands\n") == []
+
+
+def test_the_internal_ruling_rule_cannot_be_waived(tmp_path: Path) -> None:
+    (tmp_path / "cakeunbake.toml").write_text(f'[waive]\n"hygiene.internal-ruling" = 5\n# {RULING} 1\n')
+    assert [f.rule for f in hygiene.check(tmp_path)] == ["hygiene.internal-ruling"]
+
+
 def test_the_iso9660_magic_is_a_rom(tmp_path: Path) -> None:
     (tmp_path / "disc.dat").write_bytes(bytes(0x8001) + b"CD001" + bytes(16))
     assert [f.rule for f in hygiene.check(tmp_path)] == ["hygiene.rom"]

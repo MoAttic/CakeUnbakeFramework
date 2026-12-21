@@ -6,6 +6,8 @@ Rules, each with a finding id:
 - hygiene.game-binary: no executable, library or object file is tracked, and no binary file over 1 MiB.
 - hygiene.private-host: no private host name, private address or absolute host path in a text file.
 - hygiene.banned-word: one banned word is never written in any tracked text file.
+- hygiene.internal-ruling: the word for an internal decision, in any case, is never followed by digits in a tracked
+  text file or in a commit message. No waiver exists, and no configuration turns the rule off.
 - hygiene.ai-trailer: no commit carries an AI attribution trailer.
 - hygiene.commit-format: each commit is one `type(scope): subject` line of at most 100 characters, with no body.
 - hygiene.stray-language: a C or C++ port repository holds no Python, JavaScript, Ruby, Perl, Lua, PHP, PowerShell
@@ -39,7 +41,7 @@ LARGE_BINARY = 1024 * 1024
 SNIFF = 0x8006
 
 PRIVATE_HOST = re.compile(
-    r"\b[\w-]+[.](?:internal|lan|home[.]arpa|corp)\b"
+    r"\b[\w-]+[.](?:internal|lan|home[.]arpa|corp)(?![\w-])"
     r"|\b10\.\d{1,3}\.\d{1,3}\.\d{1,3}\b"
     r"|\b192\.168\.\d{1,3}\.\d{1,3}\b"
     r"|\b172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}\b"
@@ -50,6 +52,8 @@ _AI_PARTS = (("cla", "ude"), ("cod", "ex"), ("copi", "lot"), ("gem", "ini"), ("a
 _AI = "|".join("".join(p) for p in _AI_PARTS)
 AI_TRAILER = re.compile(rf"^(?:co-authored-by:.*(?:{_AI})|generated (?:with|by)\b.*)", re.I | re.M)
 BANNED_WORD = re.compile(r"\b" + "".join(("exca", "vat")) + r"\w*", re.I)
+INTERNAL_RULING = re.compile("ruling" + r"[\s#:.-]{0,3}\d+", re.I)
+RULING_MESSAGE = "an internal ruling number is never written, state the rule in words"
 COMMIT_FORMAT = re.compile(r"^[a-z]+\([^\s()]+\)!?: \S.*$")
 COMMIT_MAX = 100
 
@@ -115,6 +119,10 @@ def file_findings(root: Path, files: list[Path]) -> list[Finding]:
             if hit and not _self_description(rel):
                 line = text.count("\n", 0, hit.start()) + 1
                 out.append(Finding("hygiene.private-host", f"{rel}:{line}", f"{what} is tracked"))
+        ruling = INTERNAL_RULING.search(text)
+        if ruling:
+            line = text.count("\n", 0, ruling.start()) + 1
+            out.append(Finding("hygiene.internal-ruling", f"{rel}:{line}", RULING_MESSAGE))
         word = BANNED_WORD.search(text)
         if word:
             line = text.count("\n", 0, word.start()) + 1
@@ -160,6 +168,8 @@ def message_findings(sha: str, message: str) -> list[Finding]:
         out.append(Finding("hygiene.commit-format", short, f"not type(scope): subject within {COMMIT_MAX} characters"))
     if any(line.strip() for line in lines[1:]):
         out.append(Finding("hygiene.commit-format", short, "a commit is one subject line with no body"))
+    if INTERNAL_RULING.search(message):
+        out.append(Finding("hygiene.internal-ruling", short, RULING_MESSAGE))
     if AI_TRAILER.search(message):
         out.append(Finding("hygiene.ai-trailer", short, "an AI attribution trailer is never written"))
     return out

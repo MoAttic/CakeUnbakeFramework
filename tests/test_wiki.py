@@ -11,7 +11,7 @@ from cakeunbake.guard import wiki
 from cakeunbake.guard.spec import GENERATED
 from cakeunbake.guard.wiki import SENTENCE_WORDS, blocks, check, sentences, words
 
-GOOD = "# Rules\n\nA build MUST pass the tests. A build MUST NOT skip a gate.\n\n- A page SHOULD stay short.\n"
+GOOD = "# Rules\n\nA build MUST pass the tests. A build MUST NOT skip a gate.\n\n- A tool SHOULD stay short.\n"
 SYNC = "name: Wiki\njobs:\n  sync:\n    steps:\n      - run: push docs to the wiki\n"
 ROOT = Path(__file__).resolve().parents[1]
 BANNED = "exca" + "vate"
@@ -21,6 +21,8 @@ def seed(root: Path, page: str = GOOD) -> None:
     (root / "docs").mkdir(exist_ok=True)
     (root / "docs" / "Rules.md").write_text(page)
     (root / "docs" / "Meta.md").write_text(GOOD)
+    (root / "docs" / "Home.md").write_text("# Home\n\n- [Rules](Rules): the rules.\n")
+    (root / "docs" / "_Sidebar.md").write_text("- [Rules](Rules)\n")
     (root / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
     (root / ".github" / "workflows" / "wiki-sync.yml").write_text(SYNC)
 
@@ -35,7 +37,13 @@ def test_a_wiki_that_holds_every_rule_passes(tmp_path: Path) -> None:
 
 
 def test_an_empty_tree_has_no_pages_and_no_sync(tmp_path: Path) -> None:
-    assert found(tmp_path) == [("wiki.pages", "docs"), ("wiki.meta", "docs/Meta.md"), ("wiki.sync", wiki.SYNC_WORKFLOW)]
+    assert found(tmp_path) == [
+        ("wiki.pages", "docs"),
+        ("wiki.meta", "docs/Meta.md"),
+        ("wiki.sidebar", "docs/_Sidebar.md"),
+        ("wiki.home", "docs/Home.md"),
+        ("wiki.sync", wiki.SYNC_WORKFLOW),
+    ]
 
 
 def test_a_wiki_folder_is_refused(tmp_path: Path) -> None:
@@ -147,11 +155,92 @@ def test_home_keeps_other_headings_and_words(tmp_path: Path) -> None:
 def test_home_links_the_rom_map_when_one_is_configured(tmp_path: Path) -> None:
     link = "https://example.org/map/"
     seed(tmp_path)
-    (tmp_path / "docs" / "Home.md").write_text("# Home\n\n- [Rules](Rules): the rules.\n")
     assert [(f.rule, f.path) for f in check(tmp_path, link)] == [("wiki.home", "docs/Home.md")]
     assert check(tmp_path) == []
     (tmp_path / "docs" / "Home.md").write_text(f"# Home\n\n- [ROM Map]({link}): the map.\n")
+    assert [(f.rule, f.path) for f in check(tmp_path, link)] == [("wiki.home", "docs/Home.md")]
+    (tmp_path / "docs" / "Home.md").write_text(f"# Home\n\n[![Overview](Artifacts/overview-us.svg)]({link})\n")
     assert check(tmp_path, link) == []
+
+
+def test_home_with_a_rom_map_heading_is_refused(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "docs" / "Home.md").write_text("# Home\n\n## ROM Map\n")
+    assert found(tmp_path) == [("wiki.home", "docs/Home.md:3")]
+
+
+def test_the_home_overview_may_be_an_anchor_with_an_image(tmp_path: Path) -> None:
+    link = "https://example.org/map/"
+    seed(tmp_path)
+    html = f'<a href="{link}#top"><img src="Artifacts/overview-us.svg" alt="Overview"></a>'
+    (tmp_path / "docs" / "Home.md").write_text(f"# Home\n\n{html}\n")
+    assert check(tmp_path, link) == []
+
+
+@pytest.mark.parametrize("name", ["Plan.svg", "data.json"])
+def test_a_loose_svg_or_json_in_the_docs_root_is_refused(tmp_path: Path, name: str) -> None:
+    seed(tmp_path)
+    (tmp_path / "docs" / name).write_text("x")
+    assert found(tmp_path) == [("wiki.artifacts", f"docs/{name}")]
+
+
+def test_svg_and_json_pass_in_the_artifacts_folder_only(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "docs" / "Artifacts").mkdir()
+    (tmp_path / "docs" / "Artifacts" / "overview-us.svg").write_text("<svg/>")
+    (tmp_path / "docs" / "Artifacts" / "map.json").write_text("{}")
+    assert check(tmp_path) == []
+    (tmp_path / "docs" / "Other").mkdir()
+    (tmp_path / "docs" / "Other" / "map.json").write_text("{}")
+    assert found(tmp_path) == [("wiki.artifacts", "docs/Other/map.json")]
+
+
+def test_code_needs_the_header_and_blobs_folders(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.c").write_text("int x;\n")
+    assert found(tmp_path) == [("wiki.anatomy", "docs/Header/Header.md"), ("wiki.anatomy", "docs/Blobs/Blobs.md")]
+    for folder in ("Header", "Blobs"):
+        (tmp_path / "docs" / folder).mkdir()
+        (tmp_path / "docs" / folder / f"{folder}.md").write_text(f"{GENERATED}\n\n# {folder}\n")
+    assert check(tmp_path) == []
+
+
+def test_library_code_alone_needs_no_anatomy_folders(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "src" / "lib").mkdir(parents=True)
+    (tmp_path / "src" / "lib" / "zlib.c").write_text("int x;\n")
+    assert check(tmp_path) == []
+
+
+def test_the_source_folder_mirrors_a_real_folder(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "include" / "game").mkdir(parents=True)
+    (tmp_path / "docs" / "Source" / "game").mkdir(parents=True)
+    (tmp_path / "docs" / "Source" / "ghost").mkdir()
+    (tmp_path / "docs" / "Source" / "Top.md").write_text(f"{GENERATED}\n\nx\n")
+    (tmp_path / "docs" / "Source" / "game" / "Actor.md").write_text(f"{GENERATED}\n\nx\n")
+    (tmp_path / "docs" / "Source" / "ghost" / "Ghost.md").write_text(f"{GENERATED}\n\nx\n")
+    assert found(tmp_path) == [("wiki.source-mirror", "docs/Source/ghost/Ghost.md")]
+
+
+def test_a_finding_is_linted_as_prose_but_needs_no_keyword(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "docs" / "Findings").mkdir()
+    page = tmp_path / "docs" / "Findings" / "ActorFreeTwice.md"
+    page.write_text("# Actor Free Twice\n\nRetail frees an actor twice.\n")
+    assert check(tmp_path) == []
+    page.write_text("# Actor Free Twice\n\nThis is AMAZING! A page MUST name its heading.\n")
+    assert {r for r, _ in found(tmp_path)} == {"wiki.rambling", "wiki.filler", "wiki.no-meta-leak"}
+    (tmp_path / "docs" / "Findings" / "bad-name.md").write_text("# x\n\nFine.\n")
+    assert ("wiki.filename", "docs/Findings/bad-name.md") in found(tmp_path)
+
+
+def test_a_documentation_rule_outside_meta_is_a_leak(tmp_path: Path) -> None:
+    seed(tmp_path, "# Rules\n\nEvery page MUST carry a PascalCase file name.\n")
+    assert found(tmp_path) == [("wiki.no-meta-leak", "docs/Rules.md:3")]
+    seed(tmp_path, "# Rules\n\nA build MUST pass the tests.\n")
+    assert check(tmp_path) == []
 
 
 def test_a_configured_rom_map_needs_a_home_page(tmp_path: Path) -> None:
@@ -290,7 +379,19 @@ def test_only_tracked_pages_are_read_in_a_repository(tmp_path: Path) -> None:
     seed(tmp_path)
     (tmp_path / "docs" / "Draft.md").write_text("# Draft\n\nThis is AMAZING!\n")
     subprocess.run(
-        ["git", "-C", str(tmp_path), "add", "docs/Rules.md", "docs/Meta.md", ".github"], check=True, capture_output=True
+        [
+            "git",
+            "-C",
+            str(tmp_path),
+            "add",
+            "docs/Rules.md",
+            "docs/Meta.md",
+            "docs/Home.md",
+            "docs/_Sidebar.md",
+            ".github",
+        ],
+        check=True,
+        capture_output=True,
     )
     assert check(tmp_path) == []
     subprocess.run(["git", "-C", str(tmp_path), "add", "docs/Draft.md"], check=True, capture_output=True)

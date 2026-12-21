@@ -52,7 +52,8 @@ from cakeunbake.guard.cheats import (
     temp_hits,
     type_names,
 )
-from cakeunbake.guard.source import HEADER_SUFFIXES, Definition, definitions, language, line_of, strip
+from cakeunbake.guard.source import Definition, definitions, language, line_of, strip
+from cakeunbake.language import header_suffixes, is_header
 from cakeunbake.plugin import Plugin
 from cakeunbake.project import Project, ProjectError
 
@@ -231,7 +232,7 @@ def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bo
     scheme = project.scheme
     code = strip(text)
     scan.code = code
-    scan.is_header = name.endswith(HEADER_SUFFIXES)
+    scan.is_header = is_header(name)
     for prefix, pattern in PLACEHOLDERS.items():
         scan.placeholders += [(prefix, line_of(code, m.start())) for m in pattern.finditer(code)]
     scan.placeholders += [("INCLUDE_ASM", line_of(code, m.start())) for m in INCLUDE_ASM.finditer(code)]
@@ -421,7 +422,7 @@ def _owner_include(project: Project, rel: str, text: str, stem: str, defs: list[
         (root / f"{stem}{suffix}").is_file() or any(root.rglob(f"{stem}{suffix}"))
         for root in (*project.include, project.root / os.path.dirname(rel))
         if root.is_dir()
-        for suffix in HEADER_SUFFIXES
+        for suffix in header_suffixes()
     )
     why = f"include {stem}.h" if owned else f"no owning header {stem}.h exists, add it under include"
     return [

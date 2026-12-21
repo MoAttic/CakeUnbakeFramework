@@ -5,10 +5,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-C_SUFFIXES = (".c", ".h")
-CXX_SUFFIXES = (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")
-ASM_SUFFIXES = (".s", ".S", ".asm", ".inc")
-HEADER_SUFFIXES = (".h", ".hpp", ".hh", ".hxx")
+from cakeunbake.language import title_of
+
 KEYWORDS = frozenset(
     [
         "if",
@@ -44,13 +42,8 @@ _DEFINITION = re.compile(
 
 
 def language(path: str) -> str:
-    if path.endswith(ASM_SUFFIXES):
-        return "ASM"
-    if path.endswith(CXX_SUFFIXES):
-        return "C++"
-    if path.endswith(C_SUFFIXES):
-        return "C"
-    return ""
+    """The title of the language plugin that owns this path, or an empty string."""
+    return title_of(path)
 
 
 def strip(text: str) -> str:

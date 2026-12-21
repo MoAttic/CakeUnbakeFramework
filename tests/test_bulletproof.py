@@ -240,6 +240,7 @@ def test_a_rom_or_a_game_binary_is_refused(tmp_path: Path) -> None:
     (tmp_path / "game.exe").write_bytes(b"MZ\0\0")
     (tmp_path / "big.dat").write_bytes(b"\0" * (hygiene.LARGE_BINARY + 1))
     (tmp_path / "small.dat").write_bytes(b"\0\1\2")
+    (tmp_path / "COPYING.LIB").write_text("GNU LIBRARY GENERAL PUBLIC LICENSE\n")
     (tmp_path / "ok.c").write_text("int x;\n")
     found = {(f.rule, f.path) for f in hygiene.check(tmp_path)}
     assert found == {

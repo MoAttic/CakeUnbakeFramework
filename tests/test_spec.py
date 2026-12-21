@@ -180,7 +180,19 @@ def test_the_module_tag_is_gone_and_fails_fast(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("part", "name"), [("actor_ai", "ActorAi"), ("actor-ai", "ActorAi"), ("actorAi", "ActorAi"), ("N64", "N64")]
+    ("part", "name"),
+    [
+        ("actor_ai", "ActorAi"),
+        ("actor-ai", "ActorAi"),
+        ("actorAi", "ActorAi"),
+        ("N64", "N64"),
+        ("alauxbus_s", "AlauxbusS"),
+        ("s_nrwetext", "SNrwetext"),
+        ("ovl1_e", "Ovl1E"),
+        ("g_player", "GPlayer"),
+        ("E_SMem", "EsMem"),
+        ("foo_a_b_c_bar", "FooAbcBar"),
+    ],
 )
 def test_pascal_names(part: str, name: str) -> None:
     assert pascal(part) == name
@@ -219,10 +231,10 @@ def test_deep_folders_mirror_as_written(tmp_path: Path) -> None:
     assert [p.relpath.as_posix() for p in pages] == ["Source/engine/gfx/Draw.md", "Source/game/gfx/Paint.md"]
 
 
-def test_one_stem_in_two_folders_stays_two_pages_only_when_the_names_differ(tmp_path: Path) -> None:
+def test_one_stem_in_two_folders_qualifies_each_page_with_its_folder(tmp_path: Path) -> None:
     root = repo(tmp_path / "r", {"src/engine/draw.c": MAIN_C, "src/game/draw.c": AI_C})
-    with pytest.raises(SpecError, match="both become the page Draw"):
-        build_pages(root, standalone_sources(root))
+    pages = build_pages(root, standalone_sources(root))
+    assert [p.relpath.as_posix() for p in pages] == ["Source/engine/EngineDraw.md", "Source/game/GameDraw.md"]
 
 
 def test_two_stems_with_one_pascal_name_fail_fast(tmp_path: Path) -> None:

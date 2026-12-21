@@ -57,7 +57,7 @@ PARAGRAPH_WORDS = 120
 DOCS = "docs"
 SIDEBAR = "_Sidebar.md"
 META_PAGE = "Meta.md"
-PASCAL_CASE = re.compile(r"[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*\.md")
+PASCAL_CASE = re.compile(r"(?!.*[A-Z]{3})(?=[A-Za-z0-9]*[a-z0-9])[A-Z][A-Za-z0-9]*\.md")
 HOME_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(?:Scope|Rules|ROM\s+Map)\s*#*\s*$", re.I)
 OVERVIEW_MARKDOWN = re.compile(r"\[!\[[^\]\n]*\]\(([^)\s]+\.svg)\)\]\(([^)\s]+)\)")
 OVERVIEW_HTML = re.compile(r"<a\s[^>]*href=\"([^\"]+)\"[^>]*>\s*<img\s[^>]*src=\"([^\"]+\.svg)\"[^>]*>\s*</a>", re.I)

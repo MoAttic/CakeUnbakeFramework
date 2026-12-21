@@ -71,7 +71,19 @@ def test_a_page_name_must_be_strict_pascal_case(tmp_path: Path, name: str) -> No
     assert found(tmp_path) == [("wiki.filename", f"docs/{name}")]
 
 
-@pytest.mark.parametrize("name", ["Phase4ShimRemoval.md", "NativeUiGfx.md", "Home.md", "_Sidebar.md", "Ab.md"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Phase4ShimRemoval.md",
+        "NativeUiGfx.md",
+        "Home.md",
+        "_Sidebar.md",
+        "Ab.md",
+        "AlauxbusS.md",
+        "SNrwetext.md",
+        "Ovl1E.md",
+    ],
+)
 def test_a_pascal_case_name_and_the_sidebar_pass(tmp_path: Path, name: str) -> None:
     seed(tmp_path)
     (tmp_path / "docs" / name).write_text(GOOD)

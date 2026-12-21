@@ -33,6 +33,7 @@ ROM_SUFFIXES = frozenset(
 BINARY_SUFFIXES = frozenset(
     {".exe", ".dll", ".so", ".dylib", ".apk", ".elf", ".o", ".obj", ".a", ".lib", ".sym", ".lnk", ".zip", ".7z", ".gz"}
 )
+TEXT_BINARY_EXCEPTIONS = frozenset({"COPYING.LIB"})
 SCRIPT_SUFFIXES = frozenset({".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".lua", ".php", ".ps1", ".bat", ".cmd"})
 SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"})
 N64_MAGIC = frozenset({bytes.fromhex("80371240"), bytes.fromhex("37804012"), bytes.fromhex("40123780")})
@@ -107,7 +108,9 @@ def file_findings(root: Path, files: list[Path]) -> list[Finding]:
             or (len(head) >= SNIFF and head[0x8001:0x8006] == b"CD001")
         ):
             out.append(Finding("hygiene.rom", rel, "the first bytes are a game image, not source"))
-        elif suffix in BINARY_SUFFIXES or (binary and head.startswith(OTHER_MAGIC[1:])):
+        elif (suffix in BINARY_SUFFIXES and (binary or path.name.upper() not in TEXT_BINARY_EXCEPTIONS)) or (
+            binary and head.startswith(OTHER_MAGIC[1:])
+        ):
             out.append(Finding("hygiene.game-binary", rel, "an executable, a library or an archive is never tracked"))
         elif binary and size > LARGE_BINARY:
             out.append(Finding("hygiene.game-binary", rel, f"a binary of {size} bytes is over the 1 MiB bound"))

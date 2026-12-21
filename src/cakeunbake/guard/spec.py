@@ -71,7 +71,7 @@ RESERVED = frozenset({"Home", "Header", "Blobs", "Meta"})
 GENERATED = "<!-- cakeunbake:generated, do not edit by hand -->"
 BEGIN = "<!-- cakeunbake:modules:begin -->"
 END = "<!-- cakeunbake:modules:end -->"
-PASCAL = re.compile(r"[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*")
+PASCAL = re.compile(r"(?!.*[A-Z]{3})(?=[A-Za-z0-9]*[a-z0-9])[A-Z][A-Za-z0-9]*")
 BLOCK = re.compile(r"/\*\*(?!/)(.*?)\*/", re.S)
 TAG = re.compile(r"^@(\w+)\b\s*(.*)$", re.S)
 MODULE_TAG = re.compile(r"^[ \t]*(?:/\*\*|\*)?[ \t]*@module\b", re.M)
@@ -227,6 +227,24 @@ def pascal(part: str) -> str:
     words: list[str] = []
     for chunk in re.split(r"[^A-Za-z0-9]+", part):
         words += re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+", chunk)
+    if any(len(w) > 1 for w in words):
+        merged: list[str] = []
+        run: list[str] = []
+        for w in words:
+            if len(w) == 1 and w.isalpha():
+                run.append(w)
+            else:
+                if len(run) >= 2:
+                    merged.append("".join(run))
+                else:
+                    merged.extend(run)
+                run = []
+                merged.append(w)
+        if len(run) >= 2:
+            merged.append("".join(run))
+        else:
+            merged.extend(run)
+        words = merged
     name = "".join(w.capitalize() for w in words)
     if not PASCAL.fullmatch(name):
         raise SpecError(f"{part!r} has no PascalCase form, rename it so each word has two or more characters")
@@ -303,6 +321,22 @@ def build_pages(root: Path, sources: list[Path]) -> list[Page]:
         page.sources.append(rel)
         page.symbols += found
     pages = sorted(grouped.values(), key=lambda p: (p.dirs, p.name))
+    same_folder: dict[tuple[tuple[str, ...], str], Page] = {}
+    for page in pages:
+        key = (page.dirs, page.name)
+        if key in same_folder:
+            first = same_folder[key]
+            raise SpecError(f"{page.sources[0]} and {first.sources[0]} both become the page {page.name}, rename one")
+        same_folder[key] = page
+    counts_by_name: dict[str, int] = {}
+    for page in pages:
+        counts_by_name[page.name] = counts_by_name.get(page.name, 0) + 1
+    for page in pages:
+        if page.name in RESERVED and not page.dirs:
+            raise SpecError(f"{page.sources[0]} becomes the page {page.name}, a name the handbook keeps, rename it")
+        if (page.name in RESERVED or counts_by_name[page.name] > 1) and page.dirs:
+            prefix = "".join(pascal(d) for d in page.dirs)
+            page.name = f"{prefix}{page.name}"
     seen: dict[str, Page] = {}
     for page in pages:
         if page.name in RESERVED:

@@ -13,6 +13,6 @@ A decomp repository stands completely on its own. It has zero hard dependency on
 - Producing the decomp: dig, map, recreate and prove, as the [Phases](Phases) describe.
 - Providing CI for the decomp.
 - Enforcing the guardrails, such as `cakeunbake lint` and the touched function ratchet.
-- Generating code specs and Wiki pages with `cakeunbake spec`, see [Javadoc Style](Javadoc-Style).
+- Generating code specs and Wiki pages with `cakeunbake spec`, see [Javadoc Style](JavadocStyle).
 
 It is never a build time requirement of the decomp itself. Remove the framework and the decomp still builds.

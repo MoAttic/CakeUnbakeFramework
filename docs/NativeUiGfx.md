@@ -1,6 +1,6 @@
 # Clean Native UI and GFX
 
-The rule for Phase 3 and Phase 4 once a port draws its own menus and game graphics. See [Phases](Phases) and [Phase 4 Shim Removal](Phase-4-Shim-Removal).
+The rule for Phase 3 and Phase 4 once a port draws its own menus and game graphics. See [Phases](Phases) and [Phase 4 Shim Removal](Phase4ShimRemoval).
 
 ## 1. Parity means look and feel, not drawing quirks
 

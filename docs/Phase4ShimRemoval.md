@@ -19,7 +19,7 @@ These are preservation features, not shims, and they survive Phase 6:
 Phase 3 proves the decomp byte exact, then deletes the console graphics high level emulation shims.
 
 - **Native renderer:** Replace display list and register stream emission with native passes over a small fixed material set (modulate, untextured, texture only, decal, sky and effect) compiled once at startup. Cut over pass by pass so regressions stay isolated: HUD and menus, then particles and effects, then world and actors.
-- **Native UI:** Menus, prompts, glyphs and host options move to native UI modules. See [Native UI and GFX](Native-UI-GFX).
+- **Native UI:** Menus, prompts, glyphs and host options move to native UI modules. See [Native UI and GFX](NativeUiGfx).
 - **Editable asset packs:** Textures, models and tables load from open, editable packs with loose file overrides, never from raw console formats at draw time.
 - **Restartable scene decoders:** Each scene decodes from its asset pack through a decoder that can stop and restart on any frame, so loading, snapshots and replay never depend on shim state.
 - **Stutter strategy:** Lazy shader compile on a combiner style GPU mux stutters. Before cutover, prewarm the observed shader set at startup or fall back to an uber shader. The fixed material set removes the cause for good. A fixed function rasterizer with few draw states needs only a compact uber shader or a small precompiled set.
@@ -51,4 +51,4 @@ Phase 3 proves the decomp byte exact, then deletes the console graphics high lev
 - **Phases 0 and 1 to Port Gate 1:** Recompilation and installers.
 - **Phases 2 and 3 to Port Gate 2:** The 1.0 native port, byte exact across regional releases.
 - **Phases 3 through 6:** Shim removal, high frame rate overhaul, rollback netcode, browser builds and sandboxed modding, with console saves kept.
-- Faster builds through [Build Caching](Build-Caching) help every phase.
+- Faster builds through [Build Caching](BuildCaching) help every phase.

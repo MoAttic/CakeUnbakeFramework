@@ -5,13 +5,15 @@ Vendor neutral reference documentation for CakeUnbakeFramework. Canonical Markdo
 ## Pages
 
 - [Phases](Phases): All seven vertical phases (Phase 0 Dig through Phase 6 Pure Native Engine), hard Port Gates, 100% blob mapping in Phase 0, program data units beside code units in Phase 1, and the touched function ratchet.
-- [Phase 4 Shim Removal](Phase-4-Shim-Removal): The console agnostic contract for Phases 3 through 6: graphics shims, then OS tick and audio, then assets storage and input, then deleting `shim/`, with console saves kept.
-- [Build Caching](Build-Caching): The five build cache rules (ThinLTO cache, no precompiled headers or git describe for deps, shared offline pinned deps, shared content hashed object cache, incremental ABI scan and parallel tests) behind `cakeunbake cache template` and `cakeunbake cache check`.
-- [Release Standard](Release-Standard): The dual Installer plus Portable release, the Portable archive contents, the checksum, scan and attestation job, and the generic first run extraction contract behind `cakeunbake release check`.
-- [Organic Headers](Organic-Headers): The four zero rejiggle invariants that grow clean 1 to 1 headers and canonical structs without cascading edits across matched files.
-- [Native UI and GFX](Native-UI-GFX): Phase 3 and 4 rule that drawing quirks need not be preserved, tests give refactor confidence, and menus and graphics are drawn with the clean CakeUnbakeFramework drawing pattern.
-- [Standalone Decomp](Standalone-Decomp): A decomp repository builds with only its compiler toolchain and has zero hard dependency on CakeUnbakeFramework, which only produces it, checks it and generates specs.
-- [README Generator](README-Generator): The golden decomp README format, its optional restoration block and its `[report]` keys.
-- [Javadoc Style](Javadoc-Style): Rule `style.javadoc` for the CakeUnbakeFramework C docblock standard with `@param`, `@return` and `@note`, its budget, the strict touched function ratchet, and `cakeunbake spec` wiki page generation.
+- [Phase 4 Shim Removal](Phase4ShimRemoval): The console agnostic contract for Phases 3 through 6: graphics shims, then OS tick and audio, then assets storage and input, then deleting `shim/`, with console saves kept.
+- [Build Caching](BuildCaching): The five build cache rules (ThinLTO cache, no precompiled headers or git describe for deps, shared offline pinned deps, shared content hashed object cache, incremental ABI scan and parallel tests) behind `cakeunbake cache template` and `cakeunbake cache check`.
+- [Handoff](Handoff): The three layer guardrail stack, what `cakeunbake check` runs, and the workflow for a contributor who takes over a decomp or a port.
+- [Documentation Meta](DocumentationMeta): How to author and maintain these pages under RFC 2119 rules, the folder, file name, Home and sidebar rules, and the wording limits.
+- [Release Standard](ReleaseStandard): The dual Installer plus Portable release, the Portable archive contents, the checksum, scan and attestation job, and the generic first run extraction contract behind `cakeunbake release check`.
+- [Organic Headers](OrganicHeaders): The four zero rejiggle invariants that grow clean 1 to 1 headers and canonical structs without cascading edits across matched files.
+- [Native UI and GFX](NativeUiGfx): Phase 3 and 4 rule that drawing quirks need not be preserved, tests give refactor confidence, and menus and graphics are drawn with the clean CakeUnbakeFramework drawing pattern.
+- [Standalone Decomp](StandaloneDecomp): A decomp repository builds with only its compiler toolchain and has zero hard dependency on CakeUnbakeFramework, which only produces it, checks it and generates specs.
+- [README Generator](ReadmeGenerator): The golden decomp README format, its optional restoration block and its `[report]` keys.
+- [Javadoc Style](JavadocStyle): Rule `style.javadoc` for the CakeUnbakeFramework C docblock standard with `@param`, `@return` and `@note`, its budget, the strict touched function ratchet, and `cakeunbake spec` wiki page generation.
 - [Vertical Phases Diagram](diagrams/phases.d2): Clean D2 source showing Phases 0 through 4 and both Port Gates.
 - [Phase 4 Waves Diagram](diagrams/phase4-waves.d2): Clean D2 source showing Pre-Wave through Wave D shim removal and permanent preservation invariants.

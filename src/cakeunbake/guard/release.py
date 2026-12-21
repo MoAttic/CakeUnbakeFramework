@@ -11,6 +11,13 @@ Rules, each with a finding id:
 - release.first-run: the game calls `shimmy_firstrun_ensure`, and no source keeps its own staging folder names.
 - release.markdown: a Markdown file keeps under 150 lines and 8 KiB, the README under 80 lines and 4 KiB with no
   pipe table, and no file holds a middle dot.
+- release.install-manifest: a tree with packs has an install-manifest that sets `pack_schema_version`, and the game
+  sources read it.
+- release.pack-edition: each pack under `packs/` has a manifest with an `edition` key.
+- release.user-bucket: the install manifest names the `user_bucket` and no script removes it.
+- release.legacy-fallback: no source or packaging text about packs holds a legacy, fallback or compat path.
+- release.hotkey: no source binds the F1 key or the L1 plus R1 pair as a host hotkey.
+- release.ui-leak: no user facing string names an internal toolkit (Shimmy, CakeUnbake, TestBench, ButlerMaster).
 """
 
 from __future__ import annotations
@@ -31,6 +38,21 @@ README_LINES = 80
 README_BYTES = 4 * 1024
 MIDDLE_DOT = "\u00b7"
 
+INSTALL_MANIFESTS = ("install-manifest.json", "install-manifest.toml", "install-manifest.yml")
+PACK_MANIFESTS = ("pack.toml", "pack.json", "manifest.toml", "manifest.json")
+SCHEMA_KEY = re.compile(r"[\"']?pack_schema_version[\"']?\s*[:=]\s*\d+")
+BUCKET_KEY = re.compile(r"[\"']?user_bucket[\"']?\s*[:=]\s*[\"']?\S")
+EDITION_KEY = re.compile(r"^\s*[\"']?edition[\"']?\s*[:=]\s*[\"']?\w", re.M)
+DESTROYS_USER = re.compile(
+    r"(?:rm\s+-\w*[rf]\w*|remove_all|rmtree|REMOVE_RECURSE|RemoveDir|Remove-Item)[^\n]*user", re.I
+)
+LEGACY = re.compile(r"\b(?:legacy|fallback|compat|compatibility|deprecated)\b", re.I)
+BANNED_HOTKEY = re.compile(
+    r"\b(?:SDLK_F1|SDL_SCANCODE_F1|GLFW_KEY_F1|VK_F1|KEY_F1|XK_F1)\b|\"F1\"|\bL1\s*(?:\+|&|and)\s*R1\b"
+)
+STRING_LITERAL = re.compile(r'"((?:\\.|[^"\\\n])*)"')
+PATH_LIKE = re.compile(r"[\w./-]*[_/.\-][\w./-]*")
+INTERNAL_NAMES = re.compile(r"shimmy|cakeunbake|testbench|butlermaster", re.I)
 INSTALLER_FILES = (("installer.exe", "an exe"), ("installer.run", "a run"), ("installer.apk", "an apk"))
 PORTABLE_FILES = (("portable.zip", "a Windows zip"), ("portable.tar.gz", "a Linux tar.gz"))
 
@@ -124,4 +146,94 @@ def check(root: Path) -> list[Finding]:
                     Finding("release.first-run", rel, f"hand rolled staging name {literal}, extract through Shimmy")
                 )
     findings.extend(_markdown_findings(root, files))
+    findings.extend(pack_findings(root, files, texts, packaging))
+    findings.extend(ui_findings(texts))
     return findings
+
+
+def _line(text: str, offset: int) -> int:
+    return text.count("\n", 0, offset) + 1
+
+
+def _manifests(root: Path) -> list[Path]:
+    return [p for folder in (root, root / "packaging") for name in INSTALL_MANIFESTS if (p := folder / name).is_file()]
+
+
+def pack_findings(root: Path, files: list[Path], texts: dict[str, str], packaging: str) -> list[Finding]:
+    """The packs rules. They apply to a tree that has a `packs/` folder, an install manifest or a pack schema.
+
+    - release.install-manifest: an install manifest with `pack_schema_version`, read by the game sources.
+    - release.pack-edition: every pack under `packs/` has a manifest with an `edition` key.
+    - release.user-bucket: the install manifest names the `user_bucket`, and nothing deletes it.
+    - release.legacy-fallback: no source or packaging line about packs falls back to an older layout.
+    """
+    manifests = _manifests(root)
+    sources = "\n".join(texts.values())
+    packs = root / "packs"
+    if not (packs.is_dir() or manifests or "pack_schema_version" in sources + packaging):
+        return []
+    out: list[Finding] = []
+    manifest_text = "\n".join(p.read_text(errors="replace") for p in manifests)
+    if not manifests:
+        out.append(Finding("release.install-manifest", "packaging", "no install-manifest file"))
+    elif not SCHEMA_KEY.search(manifest_text):
+        out.append(Finding("release.install-manifest", "install-manifest", "pack_schema_version is not set"))
+    if "pack_schema_version" not in sources:
+        out.append(Finding("release.install-manifest", "src", "no source reads pack_schema_version"))
+    if manifests and not BUCKET_KEY.search(manifest_text):
+        out.append(Finding("release.user-bucket", "install-manifest", "the manifest does not name the user_bucket"))
+    for rel, text in (*texts.items(), ("packaging", packaging)):
+        for match in DESTROYS_USER.finditer(text):
+            out.append(
+                Finding(
+                    "release.user-bucket", f"{rel}:{_line(text, match.start())}", "the user bucket is never removed"
+                )
+            )
+    if packs.is_dir():
+        for folder in sorted(p for p in packs.iterdir() if p.is_dir()):
+            found = [folder / n for n in PACK_MANIFESTS if (folder / n).is_file()]
+            if not found:
+                out.append(Finding("release.pack-edition", f"packs/{folder.name}", "the pack has no manifest"))
+            elif not any(EDITION_KEY.search(p.read_text(errors="replace")) for p in found):
+                out.append(Finding("release.pack-edition", f"packs/{folder.name}", "the manifest has no edition key"))
+    for rel, text in (*texts.items(), ("packaging", packaging)):
+        if not re.search(r"\bpacks?\b|\bedition\b|pack_schema_version", text, re.I):
+            continue
+        for match in LEGACY.finditer(text):
+            out.append(
+                Finding(
+                    "release.legacy-fallback",
+                    f"{rel}:{_line(text, match.start())}",
+                    f"{match.group(0)} is a legacy path, a pack has one format and no fallback",
+                )
+            )
+    return out
+
+
+def ui_findings(texts: dict[str, str]) -> list[Finding]:
+    """`release.hotkey`: no F1 or L1 plus R1 host hotkey. `release.ui-leak`: no toolkit name in a user string."""
+    out: list[Finding] = []
+    for rel, text in texts.items():
+        for match in BANNED_HOTKEY.finditer(text):
+            out.append(
+                Finding(
+                    "release.hotkey", f"{rel}:{_line(text, match.start())}", f"{match.group(0)} is a banned host hotkey"
+                )
+            )
+        for match in STRING_LITERAL.finditer(text):
+            literal = match.group(1)
+            line_start = text.rfind("\n", 0, match.start()) + 1
+            if text[line_start : match.start()].lstrip().startswith("#"):
+                continue
+            if PATH_LIKE.fullmatch(literal):
+                continue
+            name = INTERNAL_NAMES.search(literal)
+            if name:
+                out.append(
+                    Finding(
+                        "release.ui-leak",
+                        f"{rel}:{_line(text, match.start())}",
+                        f"the internal name {name.group(0)} is in a user facing string",
+                    )
+                )
+    return out

@@ -9,7 +9,16 @@ import pytest
 from conftest import Tree, seed_build
 
 from cakeunbake.cli import main
-from cakeunbake.guard.cheats import asm_hits, c_hits, pad_access_hits, pad_struct_hits, raw_file_name, taints, temp_hits
+from cakeunbake.guard.cheats import (
+    asm_hits,
+    c_hits,
+    pad_access_hits,
+    pad_struct_hits,
+    raw_file_name,
+    stub_reason,
+    taints,
+    temp_hits,
+)
 from cakeunbake.guard.lint import RULES, docblock, lint, matches_case, param_names, returns_value
 from cakeunbake.guard.phase import PhaseState, blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
@@ -96,7 +105,7 @@ def documented(text: str) -> str:
     return text
 
 
-def write(root: Path, rel: str, text: str, owned: bool = True, docs: bool = True) -> Path:
+def write(root: Path, rel: str, text: str, owned: bool = True, docs: bool = True, pad: bool = True) -> Path:
     """Write a file. A C or C++ unit gets its owning include on the last line unless `owned` is False.
 
     Each function gets a canonical docblock unless `docs` is False, so only the rule under test fires.
@@ -105,6 +114,8 @@ def write(root: Path, rel: str, text: str, owned: bool = True, docs: bool = True
     path.parent.mkdir(parents=True, exist_ok=True)
     if docs and path.suffix in (".c", ".cpp", ".h"):
         text = documented(text)
+    if pad and path.suffix in (".c", ".cpp", ".h") and stub_reason(text):
+        text += f"typedef int Filler_{path.stem};\ntypedef int Filler2_{path.stem};\n"
     if owned and path.suffix in (".c", ".cpp"):
         text += f'#include "{path.stem}.h"\n'
     path.write_text(text)
@@ -406,11 +417,9 @@ def test_an_empty_source_tree_is_not_recreated(n64_tree: Tree) -> None:
 def test_a_cheat_blocks_proof_even_under_budget(n64_tree: Tree) -> None:
     build_tree(n64_tree)
     write(n64_tree.root, "src/game/extra.c", 'void Extra(void) { __asm__("nop"); }\n')
-    with open(n64_tree.root / "cakeunbake.toml", "a") as handle:
-        handle.write('\n[guard.budget]\n"cheat.inline-asm" = 3\n')
     got = states_of(n64_tree)
     assert not got[2].done and not got[3].done and "1 cheats" in got[3].detail
-    assert "0 lint errors and 1 findings under budget" in got[2].detail
+    assert "1 lint errors and 0 findings under budget" in got[2].detail
 
 
 def test_a_raw_filename_in_the_map_keeps_phase_two_open(n64_tree: Tree) -> None:
@@ -452,7 +461,7 @@ def legacy_tree(tree: Tree) -> Path:
     root = tree.root
     write(root, "src/game/legacy.c", LEGACY_C)
     with open(root / "cakeunbake.toml", "a") as handle:
-        handle.write('\n[guard.budget]\n"style.decompiler-temp" = 99\n"cheat.inline-asm" = 99\n')
+        handle.write('\n[guard.budget]\n"style.decompiler-temp" = 99\n')
     (root / ".gitignore").write_text("build/\n.tmp/\n")
     commit_all(root)
     return root

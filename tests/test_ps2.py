@@ -42,6 +42,8 @@ void GameInit(void) {
 MAIN_H = """#ifndef MAIN_H
 #define MAIN_H
 
+typedef int GameStatus;
+
 void GameInit(void);
 
 #endif

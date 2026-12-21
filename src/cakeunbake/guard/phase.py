@@ -22,10 +22,12 @@ A phase is done only when the phases before it are done.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from cakeunbake.guard.cache import Finding
 from cakeunbake.guard.cheats import raw_file_name
 from cakeunbake.guard.lint import lint
 from cakeunbake.phase1.coverage import (
@@ -42,7 +44,7 @@ from cakeunbake.phase1.model import MEASURED_COLUMNS, read_symbols, read_table, 
 from cakeunbake.pipeline import dig_dir
 from cakeunbake.plugin import Plugin, PluginError
 from cakeunbake.program import Program
-from cakeunbake.project import Project, Version
+from cakeunbake.project import Project, ProjectError, Version
 from cakeunbake.recipe.steps import load, status
 
 NAMES = ("hints", "map", "recreate", "proof", "port")
@@ -59,7 +61,14 @@ RECREATE_RULES = (
     ("pad accesses", "style.pad-access"),
     ("missing owner includes", "header.owner-include"),
     ("duplicate types", "header.duplicate-type"),
+    ("machine names", "style.machine-name"),
+    ("stub files", "structure.stub-file"),
+    ("byte index casts", "cheat.byte-index"),
+    ("hex address casts", "cheat.hex-address"),
+    ("void arithmetic casts", "cheat.void-arithmetic"),
 )
+ROOT_SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".s", ".S", ".asm", ".inc"})
+PHASE_FOLDER = re.compile(r"^(?:phase|stage|step)[-_ ]?\d", re.I)
 
 
 @dataclass(frozen=True)
@@ -235,6 +244,57 @@ def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseS
         )
     )
     return chained
+
+
+def claimed_phase(project: Project) -> int | None:
+    """The phase `[guard] phase = N` claims the tree works in, or None when it claims none."""
+    if "phase" not in project.guard:
+        return None
+    value = project.guard["phase"]
+    if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= len(NAMES) - 1:
+        raise ProjectError(f"cakeunbake.toml: guard.phase must be a whole number from 0 to {len(NAMES) - 1}")
+    return value
+
+
+def structure_findings(project: Project, states: list[PhaseState]) -> list[Finding]:
+    """The folder layout and phase claim rules.
+
+    - structure.root-source: no source file sits in the repository root.
+    - structure.layout: `versions/` exists with one folder per version, recipes live under `recipes/`, and no
+      folder is named for a phase (`phase2`, `stage-3`): the phase lives in the files, not the folder name.
+    - phase.out-of-order: a tree that claims phase N has every earlier phase done.
+    """
+    root = project.root
+    out: list[Finding] = []
+    for path in sorted(root.iterdir()):
+        if path.is_file() and path.suffix in ROOT_SOURCE_SUFFIXES:
+            out.append(Finding("structure.root-source", path.name, "a source file is never dumped in the root"))
+        elif path.is_file() and path.suffix == ".toml" and path.name != "cakeunbake.toml":
+            out.append(Finding("structure.layout", path.name, "recipes live under recipes/, not in the root"))
+        elif path.is_dir() and PHASE_FOLDER.match(path.name):
+            out.append(Finding("structure.layout", path.name, "no folder is named for a phase"))
+    if not (root / "versions").is_dir():
+        out.append(Finding("structure.layout", "versions", "the versions folder is missing"))
+    else:
+        out += [
+            Finding("structure.layout", f"versions/{v.name}", "the folder of a declared version is missing")
+            for v in project.versions
+            if not project.version_dir(v.name).is_dir()
+        ]
+    claim = claimed_phase(project)
+    if claim is not None:
+        # states chain, so an open earlier phase leaves every later one open too
+        open_before = [s for s in states if s.number < claim and not s.done]
+        if open_before:
+            first = open_before[0]
+            out.append(
+                Finding(
+                    "phase.out-of-order",
+                    "cakeunbake.toml",
+                    f"claims phase {claim} while phase {first.number} {first.name} is open",
+                )
+            )
+    return out
 
 
 def blockers(states: list[PhaseState], target: str) -> list[str]:

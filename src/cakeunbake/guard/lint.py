@@ -4,10 +4,15 @@ Rules, by family:
 
 - placeholder: counts of `func_`, `D_`, `unk`, `sub_`, `LAB_` and `code_` names and of INCLUDE_ASM stand ins.
   A count is an error only above its budget in `[guard.budget]`, so a tree ratchets them down.
-- budget: `[guard.budget]` may also name a rule below, such as `"cheat.inline-asm" = 120`. While its findings
-  number no more than the budget they are listed and do not fail, and above it every one is an error.
+- budget: `[guard.budget]` may also name a rule below, such as `"style.javadoc" = 120`. While its findings
+  number no more than the budget they are listed and do not fail, and above it every one is an error. A cheat rule,
+  `style.machine-name` and `structure.stub-file` are unwaivable: a budget above zero for them is refused.
 - cheat: inline assembly, assembler macros, FAKEMATCH, NON_MATCHING, raw words and `.incbin` in tracked assembly,
-  and raw pointer offset casts.
+  raw pointer offset casts, byte array indexing (`((u8 *)p)[0x10]`), raw hex address casts (`*(s32 *)0x80001234`)
+  and void or byte pointer arithmetic.
+- structure: `structure.stub-file` for a C, C++ or header file with fewer than two lines of code.
+- machine names: `style.machine-name` for Ghidra and m2c names (`uVar1`, `local_20`, `param_1`, `unaff_`,
+  `extraout_`, `in_a0`, `field_0x10`, `off_10`, `FUN_`, `DAT_`) and a bare MIPS register as a local name.
 - header: a prototype declared by more than one header, a function another unit calls that no header declares,
   and an `extern` written inside a source file instead of the owning header. `header.owner-include`: a unit that
   defines a non static function includes the header of its own stem. `header.duplicate-type`: a struct, union,
@@ -39,9 +44,11 @@ from cakeunbake.guard.cheats import (
     INCLUDE_ASM,
     asm_hits,
     c_hits,
+    machine_hits,
     pad_access_hits,
     pad_struct_hits,
     raw_file_name,
+    stub_reason,
     temp_hits,
     type_names,
 )
@@ -62,10 +69,26 @@ TYPEDEF_STRUCT = re.compile(
     r"\btypedef\s+(?:struct|union|enum)\s*(?P<tag>\w+)?\s*\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}\s*(?P<name>\w+)\s*;"
 )
 RESERVED = re.compile(r"^(__|_[A-Z])")
-CHEATS = ("inline-asm", "pointer-offset", "int-pointer", "fakematch", "non-matching", "macro", "raw-word", "incbin")
+CHEATS = (
+    "inline-asm",
+    "pointer-offset",
+    "int-pointer",
+    "byte-index",
+    "hex-address",
+    "void-arithmetic",
+    "fakematch",
+    "non-matching",
+    "macro",
+    "raw-word",
+    "incbin",
+)
+UNWAIVABLE_PREFIXES = ("cheat.", "structure.", "style.machine-name")
+"""A rule that starts with one of these takes no budget above zero: a cheat is never waived."""
 RULES = frozenset(
     {
         *(f"cheat.{c}" for c in CHEATS),
+        "structure.stub-file",
+        "style.machine-name",
         "header.duplicate",
         "header.duplicate-type",
         "header.owner",
@@ -102,6 +125,12 @@ def budget_table(raw: dict[str, Any]) -> dict[str, int]:
     wrong = sorted(k for k, v in flat.items() if not isinstance(v, int) or isinstance(v, bool) or v < 0)
     if wrong:
         raise ProjectError(f"cakeunbake.toml: guard.budget {', '.join(wrong)} must be a count of zero or more")
+    waived = sorted(k for k, v in flat.items() if v > 0 and k.startswith(UNWAIVABLE_PREFIXES))
+    if waived:
+        raise ProjectError(
+            f"cakeunbake.toml: guard.budget {', '.join(waived)} cannot be above zero, "
+            "a cheat, a machine name and a stub file are never waived"
+        )
     return {k: int(v) for k, v in flat.items()}
 
 
@@ -207,6 +236,10 @@ def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bo
         scan.placeholders += [(prefix, line_of(code, m.start())) for m in pattern.finditer(code)]
     scan.placeholders += [("INCLUDE_ASM", line_of(code, m.start())) for m in INCLUDE_ASM.finditer(code)]
     scan.findings += [Finding(rel, h.line, h.rule, h.text) for h in c_hits(text)]
+    scan.findings += [
+        Finding(rel, h.line, h.rule, f"{h.text} is a machine generated name, name what it holds")
+        for h in machine_hits(text)
+    ]
     scan.findings += [
         Finding(rel, h.line, h.rule, f"the pad field {h.text} is never named, split the pad in the header instead")
         for h in pad_access_hits(text)
@@ -409,6 +442,11 @@ def lint(project: Project, plugin: Plugin, paths: list[Path] | None = None) -> L
         text = path.read_text(encoding="utf-8", errors="replace")
         scan = scan_file(project, plugin, rel, text, is_library_path(project, path))
         report.findings += scan.findings
+        reason = stub_reason(text) if language(path.name) != "ASM" else ""
+        if reason:
+            report.findings.append(
+                Finding(rel, 1, "structure.stub-file", f"{os.path.basename(rel)} is a stub: {reason}")
+            )
         for prefix, _ in scan.placeholders:
             report.counts[prefix] += 1
         for definition in scan.defs:

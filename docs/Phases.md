@@ -2,7 +2,7 @@
 
 CakeUnbakeFramework enforces seven vertical phases (0 through 6) from binary extraction to a pure native engine. A phase closes only after every earlier phase passes.
 
-Documentation is a **continuous track from Phase 0 through every phase** under `docs/` (plain Markdown plus D2 diagrams mirrored one way to GitHub Wiki). Shim removal leans on that recorded quirk and subsystem documentation. Builds stay warm through [Build Caching](Build-Caching).
+Documentation is a **continuous track from Phase 0 through every phase** under `docs/` (plain Markdown plus D2 diagrams mirrored one way to GitHub Wiki). Shim removal leans on that recorded quirk and subsystem documentation. Builds stay warm through [Build Caching](BuildCaching).
 
 ## Clean Code Milestones
 
@@ -41,7 +41,7 @@ Every port reaches all of these before Phase 3 shim removal. Phases 0 through 3 
 - Zero address placeholders (`func_`, `D_`, `unk`, `sub_`, `LAB_`, `code_`).
 - Zero decompiler temporaries (`spXX`, `temp_*`, `var_*`, `arg0`, `phi_*`) via `style.decompiler-temp`.
 - Zero raw pointer offset casts (`*(T*)((u8*)p + 0x...)`) via `cheat.pointer-offset`.
-- Zero unit `extern` declarations, zero inline padded struct stubs in `.c` files, zero `->pad` or `.pad` accesses, and canonical 1 to 1 owning headers. See [Organic Headers](Organic-Headers).
+- Zero unit `extern` declarations, zero inline padded struct stubs in `.c` files, zero `->pad` or `.pad` accesses, and canonical 1 to 1 owning headers. See [Organic Headers](OrganicHeaders).
 - **Docs (iterated):** Document canonical structs, state machines, and subsystem contracts as headers crystallize organically.
 - Exit gate: zero pending recipe steps and zero lint findings with zero budget exemptions.
 
@@ -72,4 +72,4 @@ Every port reaches all of these before Phase 3 shim removal. Phases 0 through 3 
 
 **Capture rule (every phase):** Keep screenshot and video capture machinery out of game code and port binaries. Visual capture runs externally from the host Wayland testbench, with zero X11 and zero in game capture code.
 
-See [Phase 4 Shim Removal](Phase-4-Shim-Removal) for the full contract of Phases 3 through 6, [Native UI and GFX](Native-UI-GFX) for the drawing rule and [Phase Shim Removal Diagram](diagrams/phase4-waves.d2) for the roadmap.
+See [Phase 4 Shim Removal](Phase4ShimRemoval) for the full contract of Phases 3 through 6, [Native UI and GFX](NativeUiGfx) for the drawing rule and [Phase Shim Removal Diagram](diagrams/phase4-waves.d2) for the roadmap.

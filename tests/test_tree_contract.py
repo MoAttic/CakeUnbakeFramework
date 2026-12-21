@@ -251,26 +251,32 @@ def budgets(root: Path, lines: str) -> None:
 def test_a_rule_budget_holds_its_findings(n64_tree: Tree, capsys: pytest.CaptureFixture[str]) -> None:
     root = n64_tree.root
     write(root, "src/game/tick.c", TANGLED_C)
-    budgets(root, 'cheat.inline-asm = 2\n"header.unit-extern" = 2\n')
+    budgets(root, '"header.unit-extern" = 2\n')
     report = lint(load(root), n64)
-    assert report.errors == []
+    assert [f.rule for f in report.errors] == ["cheat.inline-asm"] * 2
     assert sorted(f.rule for f in report.findings) == ["cheat.inline-asm"] * 2 + ["header.unit-extern"] * 2
-    assert report.lines()[0].endswith("(under budget)")
-    assert "0 errors, 4 under budget" in report.lines()[-1]
-    assert run_n64(n64_tree, "lint") == 0
+    assert "2 errors, 2 under budget" in report.lines()[-1]
+    assert run_n64(n64_tree, "lint") == 1
     capsys.readouterr()
-    assert run_n64(n64_tree, "phase") == 0
+    assert run_n64(n64_tree, "phase") == 1
     out = capsys.readouterr().out
-    assert "0 lint errors and 4 findings under budget" in out
+    assert "structure.layout: the versions folder is missing" in out
+    assert "2 lint errors and 2 findings under budget" in out
     assert "phase 2 recreate: open" in out and "2 cheats" in out
 
 
 def test_a_rule_over_its_budget_fails_every_finding(n64_tree: Tree) -> None:
     root = n64_tree.root
     write(root, "src/game/tick.c", TANGLED_C)
-    budgets(root, "cheat.inline-asm = 1\nheader.unit-extern = 2\n")
+    budgets(root, '"header.unit-extern" = 1\n')
     report = lint(load(root), n64)
-    assert sorted(f.rule for f in report.errors) == ["budget.cheat.inline-asm", "cheat.inline-asm", "cheat.inline-asm"]
+    assert sorted(f.rule for f in report.errors) == [
+        "budget.header.unit-extern",
+        "cheat.inline-asm",
+        "cheat.inline-asm",
+        "header.unit-extern",
+        "header.unit-extern",
+    ]
     assert run_n64(n64_tree, "lint") == 1
 
 

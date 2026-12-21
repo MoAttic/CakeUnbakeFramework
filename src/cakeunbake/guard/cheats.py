@@ -29,6 +29,49 @@ POINTER_OFFSET = re.compile(
     + r"\s*\*\s*\)\s*[\w.\->\[\]]+\s*[+-]\s*(?:0x[0-9a-fA-F]+|\d+)\s*\)"
 )
 INT_POINTER = re.compile(r"\(\s*(?:u32|s32|uintptr_t|int|unsigned\s+int|long)\s*\)\s*[\w.\->]+\s*\+\s*0x[0-9a-fA-F]+")
+BYTE_INDEX = re.compile(
+    r"\(\s*\(\s*(?:const\s+|volatile\s+)*"
+    + _BYTE_TYPES
+    + r"\s*\*+\s*\)\s*[\w.\->]+\s*\)\s*\[\s*(?:0x[0-9a-fA-F]+|\d+)\s*\]"
+)
+HEX_ADDRESS = re.compile(
+    r"\(\s*(?:const\s+|volatile\s+)*[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*\s*\*+\s*\)\s*0[xX][0-9a-fA-F]{4,}\b"
+)
+VOID_ARITHMETIC = re.compile(
+    r"\(\s*(?:const\s+|volatile\s+)*(?:void|"
+    + _BYTE_TYPES
+    + r")\s*\*+\s*\)\s*[\w.\->\[\]]+\s*[+-]\s*(?:0[xX][0-9a-fA-F]+|\d+)"
+)
+CHEAT_PATTERNS = (
+    ("cheat.pointer-offset", POINTER_OFFSET),
+    ("cheat.int-pointer", INT_POINTER),
+    ("cheat.byte-index", BYTE_INDEX),
+    ("cheat.hex-address", HEX_ADDRESS),
+    ("cheat.void-arithmetic", VOID_ARITHMETIC),
+)
+
+_REGISTERS = r"(?:v[01]|a[0-3]|t[0-9]|s[0-8]|k[01]|gp|sp|ra|f(?:[12]?\d|3[01]))"
+MACHINE_NAME = re.compile(
+    r"\b(?:"
+    r"(?:p{0,2}(?:u|i|f|d|b|c|s|l|ul|uc|us|ll|ull)?)Var\d+"
+    r"|local_(?=[0-9a-fA-F]*\d)[0-9a-fA-F]+"
+    r"|param_\d+"
+    r"|unaff_\w+"
+    r"|extraout_\w+"
+    r"|in_(?:" + _REGISTERS + r"|stack_[0-9A-Fa-f]+)"
+    r"|field_0x[0-9A-Fa-f]+"
+    r"|off_[0-9A-Fa-f]{2,}"
+    r"|(?:FUN|DAT|PTR)_[0-9A-Fa-f]{4,}"
+    r")\b"
+)
+REGISTER_LOCAL = re.compile(
+    r"(?<![\w.>])(?P<type>[A-Za-z_]\w*)(?P<stars>[ \t]*\*+[ \t]*|[ \t]+)(?P<name>"
+    + _REGISTERS
+    + r")\b[ \t]*(?=[=;,\[)])"
+)
+_NOT_A_TYPE = frozenset(
+    {"return", "else", "goto", "case", "sizeof", "do", "break", "continue", "default", "if", "while"}
+)
 
 
 @dataclass(frozen=True)
@@ -42,16 +85,51 @@ def c_hits(text: str) -> list[Hit]:
     """Every cheat in a C or C++ file. FAKEMATCH and NON_MATCHING are read in comments too."""
     code = strip(text)
     hits: list[Hit] = []
+    spans: list[tuple[int, int]] = []
+    for rule, pattern in CHEAT_PATTERNS:
+        for match in pattern.finditer(code):
+            # A cast already read by an earlier rule is one hit, not two.
+            if any(a <= match.start() < b or match.start() <= a < match.end() for a, b in spans):
+                continue
+            spans.append((match.start(), match.end()))
+            hits.append(Hit(rule, line_of(code, match.start()), _line(text, match.start())))
     for rule, pattern, source in (
         ("cheat.inline-asm", INLINE_ASM, code),
-        ("cheat.pointer-offset", POINTER_OFFSET, code),
-        ("cheat.int-pointer", INT_POINTER, code),
         ("cheat.fakematch", FAKEMATCH, text),
         ("cheat.non-matching", NON_MATCHING, text),
     ):
         for match in pattern.finditer(source):
             hits.append(Hit(rule, line_of(source, match.start()), _line(text, match.start())))
     return sorted(hits, key=lambda h: (h.line, h.rule))
+
+
+_SHELL_LINE = re.compile(r'^(?:#.*|[{}]\s*;?|extern\s*"\s*"\s*\{?)$')
+
+
+def stub_reason(text: str) -> str:
+    """Why a C, C++ or header file is a stub, or an empty string when it holds real code.
+
+    Comments, strings, preprocessor lines and lone braces are not code. A file with fewer than two lines of code
+    is a one line stub or a shell of includes and guards.
+    """
+    lines = [line.strip() for line in strip(text).splitlines() if line.strip()]
+    code = [line for line in lines if not _SHELL_LINE.match(line)]
+    if len(code) >= 2:
+        return ""
+    if not code:
+        return "no code, only comments, includes, guards and braces"
+    return "one line of code, a file holds more than a stub"
+
+
+def machine_hits(text: str) -> list[Hit]:
+    """Every Ghidra or m2c machine name: `uVar1`, `local_20`, `param_1`, `FUN_80001234`, `in_a0` and a bare MIPS
+    register used as a local variable name."""
+    code = strip(text)
+    hits = [Hit("style.machine-name", line_of(code, m.start()), m.group(0)) for m in MACHINE_NAME.finditer(code)]
+    for m in REGISTER_LOCAL.finditer(code):
+        if m.group("type") not in _NOT_A_TYPE:
+            hits.append(Hit("style.machine-name", line_of(code, m.start("name")), m.group("name")))
+    return sorted(hits, key=lambda h: (h.line, h.text))
 
 
 def asm_hits(text: str) -> list[Hit]:

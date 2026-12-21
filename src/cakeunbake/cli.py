@@ -16,10 +16,11 @@ from cakeunbake import plugin as plugins
 from cakeunbake.dig.base import DigInput
 from cakeunbake.dig.proposal import write_proposal
 from cakeunbake.dig.run import dig
+from cakeunbake.guard import umbrella
 from cakeunbake.guard.cache import check as cache_check
 from cakeunbake.guard.cache import write_template
 from cakeunbake.guard.lint import lint
-from cakeunbake.guard.phase import blockers, gate_lines, phases
+from cakeunbake.guard.phase import blockers, gate_lines, phases, structure_findings
 from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.guard.release import check as release_check
 from cakeunbake.guard.spec import project_sources, standalone_sources, write_pages
@@ -149,6 +150,21 @@ def cmd_release(args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
+def cmd_check(args: argparse.Namespace) -> int:
+    """Run every guardrail that applies to the repository, read from its files."""
+    root = Path(args.project).resolve() if args.project else Path.cwd()
+    lines, code = umbrella.report(root)
+    _say(lines)
+    return code
+
+
+def cmd_install_hooks(args: argparse.Namespace) -> int:
+    """Install the local pre-push hook that runs `cakeunbake check`."""
+    root = Path(args.project).resolve() if args.project else Path.cwd()
+    print(f"install-hooks: wrote {umbrella.install_hook(root)}")
+    return 0
+
+
 def cmd_spec(args: argparse.Namespace) -> int:
     """Write Markdown spec pages from the docblocks of the game code."""
     root = Path(args.project).resolve() if args.project else None
@@ -192,6 +208,10 @@ def cmd_phase(args: argparse.Namespace) -> int:
     recipes = sorted((project.root / "recipes").glob("*.toml")) if (project.root / "recipes").is_dir() else []
     states = phases(project, plugins.load(project.plugin), recipes)
     _say([s.line() for s in states])
+    layout = structure_findings(project, states)
+    _say([f.text() for f in layout])
+    if layout:
+        return 1
     if args.unlock:
         _say(gate_lines(states, args.unlock))
         return 1 if blockers(states, args.unlock) else 0
@@ -268,6 +288,12 @@ def parser() -> argparse.ArgumentParser:
     rl = sub.add_parser("release", help="release standard: Installer plus Portable files and the Shimmy first run")
     rl.add_argument("action", choices=("check",))
     rl.set_defaults(run=cmd_release)
+
+    ck = sub.add_parser("check", help="every guardrail that applies, found from the repository traits")
+    ck.set_defaults(run=cmd_check)
+
+    ih = sub.add_parser("install-hooks", help="install the local pre-push hook that runs check")
+    ih.set_defaults(run=cmd_install_hooks)
 
     sc = sub.add_parser("spec", help="Markdown spec pages, Home.md and _Sidebar.md from the code docblocks")
     sc.add_argument("--out", metavar="DIR", help="the folder to write, spec under the project by default")

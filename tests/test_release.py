@@ -170,7 +170,7 @@ def test_the_release_command_prints_findings_and_sets_the_exit_code(
 def test_this_repository_holds_its_own_markdown_bounds() -> None:
     root = Path(__file__).resolve().parent.parent
     assert [f.text() for f in check(root) if f.rule == "release.markdown"] == []
-    page = (root / "docs" / "Release-Standard.md").read_text()
+    page = (root / "docs" / "ReleaseStandard.md").read_text()
     for rule in ("release.installer", "release.portable", "release.checksums", "release.scan", "release.attest"):
         assert rule in page
     for rule in ("release.marker", "release.first-run", "release.markdown"):

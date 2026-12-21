@@ -50,4 +50,4 @@ A game calls the runtime library's first run function once before it boots, with
 
 Run `cakeunbake release check` from the project folder, or pass `--project DIR`. It prints one line per finding and exits 1 when any rule fails.
 
-See [Standalone Decomp](Standalone-Decomp) for the zero dependency rule and [Phases](Phases) for where the port gate sits.
+See [Standalone Decomp](StandaloneDecomp) for the zero dependency rule and [Phases](Phases) for where the port gate sits.

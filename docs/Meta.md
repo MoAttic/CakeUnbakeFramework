@@ -1,20 +1,31 @@
-# Documentation Meta
+# Meta
 
 This page is normative. The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
+`docs/Meta.md` is the one meta page. A repository MUST track it.
 
 ## Folder
 
 - All documentation MUST live in `docs/`. It is the single canonical folder.
 - A tracked `wiki/` folder MUST NOT exist.
 - The wiki sync workflow MUST publish `docs/` to the wiki. It MUST NOT publish another folder.
+- Subfolders of `docs/` MAY nest to any depth. Generated module pages live under `docs/Modules/`.
 
 ## File names
 
-- Every Markdown file in `docs/` MUST have a strict PascalCase name, such as `BuildCaching.md`.
+- Every Markdown file in `docs/`, in any subfolder, MUST have a strict PascalCase name, such as `BuildCaching.md`.
 - A name MUST NOT hold a hyphen, an underscore, a space or a run of capitals.
 - A digit MUST follow a word, as in `Phase4ShimRemoval.md`.
 - `_Sidebar.md` is the only exception.
+- A basename MUST be unique across all of `docs/`. A flat wiki link names the basename only.
 - A renamed page MUST update every link that points to it.
+
+## Generated pages
+
+- `cakeunbake spec` MUST write `docs/Modules/`, `OriginalBugs.md` and `PointerHazards.md` from the docblocks of the code.
+- A generated page starts with the generated marker. A person MUST NOT edit it.
+- The block between the module markers of `Home.md` and `_Sidebar.md` is generated. The rest is hand written.
+- `cakeunbake check` MUST fail when a generated file is stale, missing or left over.
+- Every public function and struct MUST carry a `@behavior` docblock.
 
 ## Home page
 

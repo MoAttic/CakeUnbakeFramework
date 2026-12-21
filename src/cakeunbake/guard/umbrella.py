@@ -4,7 +4,8 @@ Traits, read from the files:
 
 - decomp: `cakeunbake.toml` exists. Runs lint and the phase structure and claim rules.
 - port: a `CMakeLists.txt` sits in the root. Runs release, quality, cache and the scripting language rule.
-- decomp or port: the wiki rules.
+- decomp or port: the wiki rules, and the spec rules (fresh generated handbook, `@behavior` on every public function
+  and struct).
 - every repository: hygiene.
 
 A guard that does not apply is named as skipped with its reason, so nothing passes by silence.
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from cakeunbake import plugin as plugins
-from cakeunbake.guard import cache, hygiene, quality, release, wiki
+from cakeunbake.guard import cache, hygiene, quality, release, spec, wiki
 from cakeunbake.guard.cache import Finding
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import phases, structure_findings
@@ -56,6 +57,11 @@ def _map_link(root: Path, traits: Traits) -> str:
     return load(root).map_link if traits.decomp else ""
 
 
+def _spec_sources(root: Path, traits: Traits) -> list[Path]:
+    """The units the handbook is built from: the project units of a decomp, else `src/` or `Source/` of a port."""
+    return spec.project_sources(load(root)) if traits.decomp else spec.standalone_sources(root)
+
+
 def _lint(root: Path) -> list[Finding]:
     project = load(root)
     report = lint(project, plugins.load(project.plugin))
@@ -87,6 +93,12 @@ def run(root: Path) -> list[Outcome]:
             traits.decomp or traits.port,
             "neither a decomp nor a port repository",
             lambda: wiki.check(root, _map_link(root, traits)),
+        ),
+        (
+            "spec",
+            traits.decomp or traits.port,
+            "neither a decomp nor a port repository",
+            lambda: spec.check(root, _spec_sources(root, traits)),
         ),
     ]
     out: list[Outcome] = []

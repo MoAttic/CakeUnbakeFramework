@@ -8,6 +8,7 @@ import pytest
 
 from cakeunbake.cli import main
 from cakeunbake.guard import wiki
+from cakeunbake.guard.spec import GENERATED
 from cakeunbake.guard.wiki import SENTENCE_WORDS, blocks, check, sentences, words
 
 GOOD = "# Rules\n\nA build MUST pass the tests. A build MUST NOT skip a gate.\n\n- A page SHOULD stay short.\n"
@@ -19,7 +20,7 @@ BANNED = "exca" + "vate"
 def seed(root: Path, page: str = GOOD) -> None:
     (root / "docs").mkdir(exist_ok=True)
     (root / "docs" / "Rules.md").write_text(page)
-    (root / "docs" / "DocumentationMeta.md").write_text(GOOD)
+    (root / "docs" / "Meta.md").write_text(GOOD)
     (root / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
     (root / ".github" / "workflows" / "wiki-sync.yml").write_text(SYNC)
 
@@ -34,11 +35,7 @@ def test_a_wiki_that_holds_every_rule_passes(tmp_path: Path) -> None:
 
 
 def test_an_empty_tree_has_no_pages_and_no_sync(tmp_path: Path) -> None:
-    assert found(tmp_path) == [
-        ("wiki.pages", "docs"),
-        ("wiki.meta", "docs/DocumentationMeta.md"),
-        ("wiki.sync", wiki.SYNC_WORKFLOW),
-    ]
+    assert found(tmp_path) == [("wiki.pages", "docs"), ("wiki.meta", "docs/Meta.md"), ("wiki.sync", wiki.SYNC_WORKFLOW)]
 
 
 def test_a_wiki_folder_is_refused(tmp_path: Path) -> None:
@@ -82,8 +79,54 @@ def test_a_nested_page_is_held_to_the_same_name_rule(tmp_path: Path) -> None:
 
 def test_the_meta_page_is_required(tmp_path: Path) -> None:
     seed(tmp_path)
-    (tmp_path / "docs" / "DocumentationMeta.md").unlink()
-    assert found(tmp_path) == [("wiki.meta", "docs/DocumentationMeta.md")]
+    (tmp_path / "docs" / "Meta.md").unlink()
+    assert found(tmp_path) == [("wiki.meta", "docs/Meta.md")]
+
+
+def test_a_meta_page_under_the_old_name_is_no_meta_page(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "docs" / "Meta.md").rename(tmp_path / "docs" / ("Documentation" + "Meta.md"))
+    assert found(tmp_path) == [("wiki.meta", "docs/Meta.md")]
+
+
+def test_a_meta_page_in_a_subfolder_is_no_meta_page(tmp_path: Path) -> None:
+    seed(tmp_path)
+    (tmp_path / "docs" / "sub").mkdir()
+    (tmp_path / "docs" / "Meta.md").rename(tmp_path / "docs" / "sub" / "Meta.md")
+    assert found(tmp_path) == [("wiki.meta", "docs/Meta.md")]
+
+
+def test_nested_pages_with_unique_basenames_pass(tmp_path: Path) -> None:
+    seed(tmp_path)
+    deep = tmp_path / "docs" / "Modules" / "Game" / "Actor"
+    deep.mkdir(parents=True)
+    (deep / "GameActorAi.md").write_text(GOOD)
+    (tmp_path / "docs" / "Modules" / "Game" / "GameActor.md").write_text(GOOD)
+    assert check(tmp_path) == []
+
+
+def test_a_repeated_basename_across_subfolders_is_refused(tmp_path: Path) -> None:
+    seed(tmp_path)
+    for folder in ("One", "Two"):
+        (tmp_path / "docs" / folder).mkdir()
+        (tmp_path / "docs" / folder / "Same.md").write_text(GOOD)
+    (tmp_path / "docs" / "Rules.md").write_text(GOOD)
+    (tmp_path / "docs" / "Two" / "Rules.md").write_text(GOOD)
+    out = [(f.rule, f.path, f.message) for f in check(tmp_path)]
+    assert out == [
+        ("wiki.unique", "docs/Two/Rules.md", "the basename Rules.md is also used by docs/Rules.md"),
+        ("wiki.unique", "docs/Two/Same.md", "the basename Same.md is also used by docs/One/Same.md"),
+    ]
+
+
+def test_a_generated_page_skips_the_prose_rules_but_not_the_name_rules(tmp_path: Path) -> None:
+    seed(tmp_path)
+    sub = tmp_path / "docs" / "Modules"
+    sub.mkdir()
+    (sub / "GameActor.md").write_text(f"{GENERATED}\n\nThis is AMAZING! it must work?\n")
+    assert check(tmp_path) == []
+    (sub / "bad-name.md").write_text(f"{GENERATED}\n\nx\n")
+    assert found(tmp_path) == [("wiki.filename", "docs/Modules/bad-name.md")]
 
 
 @pytest.mark.parametrize("heading", ["# Scope", "## Rules", "### rules", "## Scope ##"])
@@ -247,16 +290,14 @@ def test_only_tracked_pages_are_read_in_a_repository(tmp_path: Path) -> None:
     seed(tmp_path)
     (tmp_path / "docs" / "Draft.md").write_text("# Draft\n\nThis is AMAZING!\n")
     subprocess.run(
-        ["git", "-C", str(tmp_path), "add", "docs/Rules.md", "docs/DocumentationMeta.md", ".github"],
-        check=True,
-        capture_output=True,
+        ["git", "-C", str(tmp_path), "add", "docs/Rules.md", "docs/Meta.md", ".github"], check=True, capture_output=True
     )
     assert check(tmp_path) == []
     subprocess.run(["git", "-C", str(tmp_path), "add", "docs/Draft.md"], check=True, capture_output=True)
     assert {r for r, _ in found(tmp_path)} >= {"wiki.rambling", "wiki.filler"}
 
 
-@pytest.mark.parametrize("name", ["Handoff.md", "DocumentationMeta.md"])
+@pytest.mark.parametrize("name", ["Handoff.md", "Meta.md", "CodeSourcedHandbook.md"])
 def test_the_normative_pages_of_this_repository_obey_every_wiki_rule(name: str) -> None:
     page = ROOT / "docs" / name
     assert wiki.page_findings(ROOT, page) == []

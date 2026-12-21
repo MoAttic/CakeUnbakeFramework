@@ -130,15 +130,60 @@ def definitions(code: str) -> list[Definition]:
     return out
 
 
+_TRANSPARENT = re.compile(r'\b(?:extern\s*"\s*"|namespace(?:\s+[A-Za-z_][\w:]*)*)\s*\{')
+_TYPE = re.compile(
+    r"^[ \t]*(?P<td>typedef[ \t\n]+)?(?P<kind>struct|union|enum)\b(?:[ \t\n]+class\b)?[ \t\n]*"
+    r"(?P<name>[A-Za-z_]\w*)?[ \t\n]*(?::[^{;]*)?\{",
+    re.M,
+)
+
+
+@dataclass(frozen=True)
+class TypeDefinition:
+    kind: str
+    name: str
+    line: int
+    start: int
+    end: int
+    alias: str = ""
+
+
+def type_definitions(code: str) -> list[TypeDefinition]:
+    """Struct, union and enum definitions (with a body) of stripped code at file scope, typedef aliases included."""
+    out: list[TypeDefinition] = []
+    depth_at = _depths(code)
+    for match in _TYPE.finditer(code):
+        if depth_at[match.start("kind")] != 0:
+            continue
+        end = _close(code, match.end() - 1)
+        alias = ""
+        if match.group("td"):
+            tail = re.match(r"[^;{}]*", code[end:])
+            names = re.findall(r"[A-Za-z_]\w*", tail.group(0) if tail else "")
+            alias = names[0] if names else ""
+        name = match.group("name") or alias
+        if not name:
+            continue
+        kind = "enum" if match.group("kind") == "enum" else "struct"
+        line = line_of(code, match.start("kind"))
+        out.append(TypeDefinition(kind, name, line, match.start(), end, alias if alias != name else ""))
+    return out
+
+
 def _depths(code: str) -> list[int]:
+    """The brace depth at every offset. The braces of `extern "C"` and `namespace` blocks add no depth."""
+    transparent = {m.end() - 1 for m in _TRANSPARENT.finditer(code)}
     depths = [0] * (len(code) + 1)
     depth = 0
+    stack: list[bool] = []
     for i, ch in enumerate(code):
         depths[i] = depth
         if ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth = max(0, depth - 1)
+            stack.append(i in transparent)
+            if i not in transparent:
+                depth += 1
+        elif ch == "}" and stack and not stack.pop():
+            depth -= 1
     depths[len(code)] = depth
     return depths
 

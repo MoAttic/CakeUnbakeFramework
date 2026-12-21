@@ -60,7 +60,9 @@ The exit code MUST be 1 when any guard that ran has a finding.
 
 - The repository MUST track Markdown pages under `docs/`. It MUST NOT track a `wiki/` folder.
 - Every page name MUST be strict PascalCase. `_Sidebar.md` is the only exception.
-- The repository MUST track `docs/DocumentationMeta.md` and `.github/workflows/wiki-sync.yml`.
+- The repository MUST track `docs/Meta.md` and `.github/workflows/wiki-sync.yml`.
+- A basename MUST be unique across every subfolder of `docs/`.
+- The generated handbook MUST be fresh and every public function and struct MUST have `@behavior`.
 - `Home.md` MUST NOT have a Scope or Rules heading. It MUST link the ROM Map when `map_link` is set.
 - A normative page MUST use RFC 2119 keywords in capitals.
 - A sentence MUST NOT pass 25 words. A paragraph MUST NOT pass 120 words.

@@ -512,6 +512,7 @@ def test_a_plain_tree_runs_hygiene_and_names_every_skip(tmp_path: Path, capsys: 
         "quality",
         "cache",
         "wiki",
+        "spec",
     ]
     assert out[-1] == "check: 0 findings"
 
@@ -523,7 +524,7 @@ def test_a_port_tree_runs_the_port_guards(tmp_path: Path, capsys: pytest.Capture
     out = capsys.readouterr().out
     assert "check: decomp no, port yes" in out
     assert "tool.py: hygiene.stray-language: a .py file" in out
-    for name in ("release", "quality", "cache", "wiki"):
+    for name in ("release", "quality", "cache", "wiki", "spec"):
         assert f"\n{name}: " in out
     assert "lint: skipped" in out
 

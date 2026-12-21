@@ -23,7 +23,6 @@ from cakeunbake.guard.lint import RULES, docblock, lint, matches_case, param_nam
 from cakeunbake.guard.phase import PhaseState, blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.guard.source import definitions, strip
-from cakeunbake.guard.spec import entries as spec_entries
 from cakeunbake.phase1.model import Symbol, Unit, write_symbols, write_units
 from cakeunbake.pipeline import dig_dir
 from cakeunbake.plugins.n64 import plugin as n64
@@ -878,74 +877,3 @@ def test_the_ratchet_holds_a_new_undocumented_function_and_file(n64_tree: Tree) 
     write(root, "src/game/new.c", "void Fresh(void) {\n}\n", docs=False)
     out = ratchet_of(root)
     assert len(out) == 1 and "src/game/new.c" in out[0] and "function Fresh" in out[0]
-
-
-# The spec command.
-
-SPEC_C = (
-    block(
-        "Moves the actor toward its goal.",
-        "@param actor the actor to move",
-        "@param[in] speed units per frame",
-        "@return the distance left",
-        "@note Retail bug: the goal wraps at zero.",
-    )
-    + "s32 *ActorMove(Actor *actor, f32 speed) {\n    return 0;\n}\n\n"
-    + "void Bare(void) {\n}\n"
-)
-
-
-def test_spec_entries_read_every_tag_and_flag_a_missing_docblock() -> None:
-    first, second = spec_entries(SPEC_C)
-    assert first.name == "ActorMove" and first.signature == "s32 *ActorMove(Actor *actor, f32 speed)"
-    assert first.summary == "Moves the actor toward its goal."
-    assert first.params == [("actor", "the actor to move"), ("speed", "units per frame")]
-    assert first.returns == "the distance left" and first.notes == ["Retail bug: the goal wraps at zero."]
-    assert second.signature == "void Bare(void)" and second.summary == "" and second.returns == ""
-
-
-def test_the_spec_command_writes_pages_home_and_sidebar_and_skips_lib(n64_tree: Tree, tmp_path: Path) -> None:
-    root = n64_tree.root
-    write(root, "src/game/actor.c", SPEC_C, docs=False)
-    write(root, "src/game/calm.h", "void Proto(void);\n")
-    write(root, "src/lib/ultra/os/bare.c", "void osBare(void) {\n}\n")
-    out = tmp_path / "wiki"
-    assert run_cli(n64_tree, "spec", "--out", str(out)) == 0
-    assert sorted(p.name for p in out.iterdir()) == ["Home.md", "_Sidebar.md", "src-game-actor-c.md"]
-    text = (out / "src-game-actor-c.md").read_text()
-    assert "## ActorMove" in text and "- `speed`: units per frame" in text and "Returns: the distance left" in text
-    assert "Note: Retail bug: the goal wraps at zero." in text and "No docblock yet." in text
-    assert "- [src/game/actor.c](src-game-actor-c): 2 functions" in (out / "Home.md").read_text()
-    assert (out / "_Sidebar.md").read_text() == "- [Home](Home)\n- [src/game/actor.c](src-game-actor-c)\n"
-    assert all(p.read_text().endswith("\n") for p in out.iterdir())
-
-
-def standalone_tree(tmp_path: Path, folder: str) -> Path:
-    root = tmp_path / "decomp"
-    write(root, f"{folder}/game/actor.c", SPEC_C, docs=False)
-    write(root, f"{folder}/sdk/os.c", "void osBare(void) {\n}\n", docs=False)
-    write(root, f"{folder}/lib/ultra.c", "void libBare(void) {\n}\n", docs=False)
-    write(root, "Sdk/top.c", "void topBare(void) {\n}\n", docs=False)
-    return root
-
-
-@pytest.mark.parametrize("folder", ["src", "Source"])
-def test_spec_works_without_a_project_file_and_skips_sdk_and_lib(tmp_path: Path, folder: str) -> None:
-    root = standalone_tree(tmp_path, folder)
-    out = tmp_path / "wiki"
-    assert not (root / "cakeunbake.toml").exists()
-    assert main(["--project", str(root), "spec", "--out", str(out)]) == 0
-    assert sorted(p.name for p in out.iterdir()) == sorted(["Home.md", "_Sidebar.md", f"{folder}-game-actor-c.md"])
-    assert f"- [{folder}/game/actor.c]" in (out / "Home.md").read_text()
-
-
-def test_spec_source_option_names_the_folder_and_nested_src_sdk_is_skipped(tmp_path: Path) -> None:
-    root = tmp_path / "decomp"
-    write(root, "code/a.c", SPEC_C, docs=False)
-    write(root, "src/sdk/b.c", SPEC_C, docs=False)
-    out = tmp_path / "wiki"
-    assert main(["--project", str(root), "spec", "--source", "code", "--out", str(out)]) == 0
-    assert sorted(p.name for p in out.iterdir()) == ["Home.md", "_Sidebar.md", "code-a-c.md"]
-    out2 = tmp_path / "wiki2"
-    assert main(["--project", str(root), "spec", "--out", str(out2)]) == 0
-    assert sorted(p.name for p in out2.iterdir()) == ["Home.md", "_Sidebar.md"]

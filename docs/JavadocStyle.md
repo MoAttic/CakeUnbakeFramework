@@ -26,7 +26,7 @@ s32 ActorMove(Actor *actor, f32 speed) {
 
 ## Automated spec generation
 
-`cakeunbake spec [--out DIR] [--source DIR]` reuses the docblock parser of the rule. With `cakeunbake.toml` it scans the project units. Without one, on a standalone decomp, it auto detects `src/` or `Source/`, or takes `--source DIR`, and skips `lib/`, `sdk/`, `Sdk/` and `src/sdk/`. It scans every C and C++ unit outside those and writes one Markdown page per unit, with each function signature, its summary, its `@param` and `@return` lines and its `@note` quirks. A function without a docblock shows `No docblock yet.` It also writes `Home.md` and `_Sidebar.md`, so the folder (`spec` under the project by default) is ready for one way GitHub Wiki mirroring across decomps.
+`cakeunbake spec [--out DIR] [--source DIR] [--check]` reuses the docblock parser of the rule. With `cakeunbake.toml` it scans the project units. Without one, on a standalone decomp, it auto detects `src/` or `Source/`, or takes `--source DIR`, and skips `lib/`, `sdk/`, `Sdk/` and `src/sdk/`. It writes one nested module page per source stem under `docs/Modules/`, with each function and struct, its summary, its `@behavior`, `@invariant`, `@bug`, `@hazard`, `@param`, `@return` and `@note` lines. It also writes `OriginalBugs.md`, `PointerHazards.md` and the marked blocks of `Home.md` and `_Sidebar.md`. `--check` writes nothing and fails when a file is stale. See the Code Sourced Handbook page.
 
 ## Budget and ratchet
 

@@ -8,7 +8,8 @@ Vendor neutral reference documentation for CakeUnbakeFramework. Canonical Markdo
 - [Phase 4 Shim Removal](Phase4ShimRemoval): The console agnostic contract for Phases 3 through 6: graphics shims, then OS tick and audio, then assets storage and input, then deleting `shim/`, with console saves kept.
 - [Build Caching](BuildCaching): The five build cache rules (ThinLTO cache, no precompiled headers or git describe for deps, shared offline pinned deps, shared content hashed object cache, incremental ABI scan and parallel tests) behind `cakeunbake cache template` and `cakeunbake cache check`.
 - [Handoff](Handoff): The three layer guardrail stack, what `cakeunbake check` runs, and the workflow for a contributor who takes over a decomp or a port.
-- [Documentation Meta](DocumentationMeta): How to author and maintain these pages under RFC 2119 rules, the folder, file name, Home and sidebar rules, and the wording limits.
+- [Meta](Meta): How to author and maintain these pages under RFC 2119 rules, the nested folder, unique basename, generated page, Home and sidebar rules, and the wording limits.
+- [Code Sourced Handbook](CodeSourcedHandbook): The inline `@module`, `@behavior`, `@invariant`, `@bug` and `@hazard` docblock tags, the nested module pages they generate, the bug and hazard indexes, and the hard `cakeunbake check` gate.
 - [Release Standard](ReleaseStandard): The dual Installer plus Portable release, the Portable archive contents, the checksum, scan and attestation job, and the generic first run extraction contract behind `cakeunbake release check`.
 - [Organic Headers](OrganicHeaders): The four zero rejiggle invariants that grow clean 1 to 1 headers and canonical structs without cascading edits across matched files.
 - [Native UI and GFX](NativeUiGfx): Phase 3 and 4 rule that drawing quirks need not be preserved, tests give refactor confidence, and menus and graphics are drawn with the clean CakeUnbakeFramework drawing pattern.

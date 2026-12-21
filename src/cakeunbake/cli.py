@@ -23,7 +23,7 @@ from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import blockers, gate_lines, phases, structure_findings
 from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.guard.release import check as release_check
-from cakeunbake.guard.spec import project_sources, standalone_sources, write_pages
+from cakeunbake.guard.spec import DOCS, check_pages, project_sources, standalone_sources, write_pages
 from cakeunbake.host import HostError
 from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
 from cakeunbake.phase1.load import load_program
@@ -178,7 +178,12 @@ def cmd_spec(args: argparse.Namespace) -> int:
         sources = project_sources(load(root))
     else:
         sources = standalone_sources(root, source)
-    _say(write_pages(root, sources, Path(args.out).resolve() if args.out else root / "spec"))
+    out = Path(args.out).resolve() if args.out else root / DOCS
+    if args.check:
+        findings = check_pages(root, sources, out)
+        _say([f.text() for f in findings] + [f"spec: {len(findings)} stale"])
+        return 1 if findings else 0
+    _say(write_pages(root, sources, out))
     return 0
 
 
@@ -295,8 +300,9 @@ def parser() -> argparse.ArgumentParser:
     ih = sub.add_parser("install-hooks", help="install the local pre-push hook that runs check")
     ih.set_defaults(run=cmd_install_hooks)
 
-    sc = sub.add_parser("spec", help="Markdown spec pages, Home.md and _Sidebar.md from the code docblocks")
-    sc.add_argument("--out", metavar="DIR", help="the folder to write, spec under the project by default")
+    sc = sub.add_parser("spec", help="the nested module handbook, bug and hazard indexes, Home.md and _Sidebar.md")
+    sc.add_argument("--out", metavar="DIR", help="the folder to write, docs under the project by default")
+    sc.add_argument("--check", action="store_true", help="write nothing and fail when a generated file is stale")
     sc.add_argument("--source", metavar="DIR", help="the code folder, src or Source under the project by default")
     sc.set_defaults(run=cmd_spec)
 

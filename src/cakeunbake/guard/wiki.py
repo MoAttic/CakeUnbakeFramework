@@ -4,8 +4,10 @@ Rules, each with a finding id:
 
 - wiki.pages: the repository tracks at least one Markdown page under `docs/`.
 - wiki.folder: `docs/` is the single documentation folder, so no tracked file sits under `wiki/`.
-- wiki.filename: every Markdown file in `docs/` has a strict PascalCase name. `_Sidebar.md` is the one exception.
-- wiki.meta: `docs/DocumentationMeta.md` is tracked.
+- wiki.filename: every Markdown file in `docs/`, nested folders included, has a strict PascalCase name.
+  `_Sidebar.md` is the one exception.
+- wiki.unique: no two Markdown files in `docs/` share a basename, so a flat GitHub Wiki link never collides.
+- wiki.meta: `docs/Meta.md` is tracked.
 - wiki.home: `Home.md` has no Scope or Rules heading, and links `[ROM Map](<map_link>)` when `map_link` is set.
 - wiki.sync: the workflow `.github/workflows/wiki-sync.yml` is tracked and names the wiki.
 - wiki.keywords: a normative page uses at least one RFC 2119 keyword: MUST, MUST NOT, SHOULD or MAY.
@@ -16,6 +18,8 @@ Rules, each with a finding id:
 - wiki.filler: no AI filler word and no marketing hype, in a heading or in the text.
 
 A normative page is every page except Home, _Sidebar and _Footer. Code blocks and inline code are not read.
+A page that starts with the generated marker of `cakeunbake spec` is held to the name rules only. Its text comes from
+the code, and `cakeunbake spec --check` proves it is fresh.
 """
 
 from __future__ import annotations
@@ -25,12 +29,13 @@ from pathlib import Path
 
 from cakeunbake.guard.cache import Finding
 from cakeunbake.guard.hygiene import tracked_files
+from cakeunbake.guard.spec import GENERATED
 
 SENTENCE_WORDS = 25
 PARAGRAPH_WORDS = 120
 DOCS = "docs"
 SIDEBAR = "_Sidebar.md"
-META_PAGE = "DocumentationMeta.md"
+META_PAGE = "Meta.md"
 PASCAL_CASE = re.compile(r"[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]+)*\.md")
 HOME_HEADING = re.compile(r"^\s{0,3}#{1,6}\s+(?:Scope|Rules)\s*#*\s*$", re.I)
 SYNC_WORKFLOW = ".github/workflows/wiki-sync.yml"
@@ -152,6 +157,8 @@ def page_findings(root: Path, path: Path) -> list[Finding]:
     rel = path.relative_to(root).as_posix()
     text = path.read_text(encoding="utf-8", errors="replace")
     out: list[Finding] = []
+    if text.split("\n", 1)[0] == GENERATED:
+        return out
     normative = path.name not in INDEX_PAGES
     for number, plain in enumerate(prose_lines(text), 1):
         hit = FILLER.search(plain)
@@ -199,6 +206,13 @@ def layout_findings(root: Path, files: list[Path], found: list[Path], map_link: 
         if path.name != SIDEBAR and not PASCAL_CASE.fullmatch(path.name):
             rel = path.relative_to(root).as_posix()
             out.append(Finding("wiki.filename", rel, "a page name is strict PascalCase with no hyphen or underscore"))
+    first: dict[str, str] = {}
+    for path in sorted(found):
+        rel = path.relative_to(root).as_posix()
+        if path.name in first:
+            out.append(Finding("wiki.unique", rel, f"the basename {path.name} is also used by {first[path.name]}"))
+        else:
+            first[path.name] = rel
     if root / DOCS / META_PAGE not in files:
         out.append(Finding("wiki.meta", f"{DOCS}/{META_PAGE}", "the documentation meta page is missing"))
     home = root / DOCS / "Home.md"

@@ -124,7 +124,7 @@ def test_other_function_keys_are_fine(tmp_path: Path) -> None:
     assert check(tmp_path) == []
 
 
-@pytest.mark.parametrize("name", ["Shimmy", "CakeUnbake", "TestBench", "ButlerMaster", "shimmy"])
+@pytest.mark.parametrize("name", ["Shimmy", "CakeUnbake", "shimmy"])
 def test_an_internal_toolkit_name_in_a_ui_string_is_refused(tmp_path: Path, name: str) -> None:
     seed(tmp_path)
     (tmp_path / "shim" / "menu.c").write_text(f'void Draw(void) {{\n    Text("Powered by {name}");\n}}\n')

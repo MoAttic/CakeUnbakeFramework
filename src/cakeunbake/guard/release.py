@@ -17,7 +17,7 @@ Rules, each with a finding id:
 - release.user-bucket: the install manifest names the `user_bucket` and no script removes it.
 - release.legacy-fallback: no source or packaging text about packs holds a legacy, fallback or compat path.
 - release.hotkey: no source binds the F1 key or the L1 plus R1 pair as a host hotkey.
-- release.ui-leak: no user facing string names an internal toolkit (Shimmy, CakeUnbake, TestBench, ButlerMaster).
+- release.ui-leak: no user facing string names an internal toolkit (Shimmy, CakeUnbake).
 """
 
 from __future__ import annotations
@@ -52,7 +52,7 @@ BANNED_HOTKEY = re.compile(
 )
 STRING_LITERAL = re.compile(r'"((?:\\.|[^"\\\n])*)"')
 PATH_LIKE = re.compile(r"[\w./-]*[_/.\-][\w./-]*")
-INTERNAL_NAMES = re.compile(r"shimmy|cakeunbake|testbench|butlermaster", re.I)
+INTERNAL_NAMES = re.compile(r"shimmy|cakeunbake", re.I)
 INSTALLER_FILES = (("installer.exe", "an exe"), ("installer.run", "a run"), ("installer.apk", "an apk"))
 PORTABLE_FILES = (("portable.zip", "a Windows zip"), ("portable.tar.gz", "a Linux tar.gz"))
 

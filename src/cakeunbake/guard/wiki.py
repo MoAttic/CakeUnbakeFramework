@@ -43,12 +43,12 @@ from cakeunbake.guard.source import language
 from cakeunbake.guard.spec import (
     ARTIFACTS,
     BLOBS_PAGE,
+    CODE_DOC_ROOTS,
     FINDINGS,
     GENERATED,
     HEADER_PAGE,
     INCLUDE_DIRS,
     SKIPPED_DIRS,
-    SOURCE,
     SOURCE_DIRS,
 )
 
@@ -247,17 +247,27 @@ def _overview_message(map_link: str) -> str:
     return f"Home.md MUST show the overview SVG as an inline link: [![Overview](overview-<version>.svg)]({map_link})"
 
 
+def _is_mirrored_code_doc(root: Path, path: Path) -> bool:
+    """True when `path` is a mirrored code doc under `docs/<src|Source|include|Include>/...`."""
+    parts = path.relative_to(root).parts
+    return len(parts) >= 3 and parts[0] == DOCS and parts[1] in CODE_DOC_ROOTS
+
+
 def layout_findings(root: Path, files: list[Path], found: list[Path], map_link: str) -> list[Finding]:
     """The folder, file name, meta page and Home page rules."""
     out: list[Finding] = []
     if any(p.relative_to(root).parts[0] == "wiki" for p in files):
         out.append(Finding("wiki.folder", "wiki", "docs/ is the single documentation folder, no wiki/ folder"))
     for path in sorted(found):
+        if _is_mirrored_code_doc(root, path):
+            continue
         if path.name != SIDEBAR and not PASCAL_CASE.fullmatch(path.name):
             rel = path.relative_to(root).as_posix()
             out.append(Finding("wiki.filename", rel, "a page name is strict PascalCase with no hyphen or underscore"))
     first: dict[str, str] = {}
     for path in sorted(found):
+        if _is_mirrored_code_doc(root, path):
+            continue
         rel = path.relative_to(root).as_posix()
         if path.name in first:
             out.append(Finding("wiki.unique", rel, f"the basename {path.name} is also used by {first[path.name]}"))
@@ -302,21 +312,21 @@ def anatomy_findings(root: Path, files: list[Path]) -> list[Finding]:
         if loose and path.relative_to(docs).parts[0] != ARTIFACTS:
             rel = path.relative_to(root).as_posix()
             out.append(Finding("wiki.artifacts", rel, f"an svg or json file lives in {DOCS}/{ARTIFACTS}/ only"))
-    mirrored = {
-        p.relative_to(root / base).as_posix()
-        for base in (*SOURCE_DIRS, *INCLUDE_DIRS)
-        if (root / base).is_dir()
-        for p in (root / base).rglob("*")
-        if p.is_dir()
-    } | {""}
+    code_stems = {(p.relative_to(root).parent.as_posix(), p.stem) for p in code}
+    code_dirs = {p.relative_to(root).parent.as_posix() for p in code}
     for path in sorted(files):
-        if path.suffix == ".md" and path.is_relative_to(docs / SOURCE):
-            folder = path.parent.relative_to(docs / SOURCE).as_posix()
-            if folder == ".":
-                folder = ""
-            if folder not in mirrored:
+        if path.suffix == ".md" and _is_mirrored_code_doc(root, path):
+            rel_in_docs = path.relative_to(docs)
+            folder = rel_in_docs.parent.as_posix()
+            if folder not in code_dirs or (folder, path.stem) not in code_stems:
                 rel = path.relative_to(root).as_posix()
-                out.append(Finding("wiki.source-mirror", rel, "no src or include folder of this name, mirror 1 to 1"))
+                out.append(
+                    Finding(
+                        "wiki.source-mirror",
+                        rel,
+                        "no matching code file of this exact folder and casing, mirror 1 to 1",
+                    )
+                )
     return out
 
 

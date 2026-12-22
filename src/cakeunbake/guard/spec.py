@@ -5,14 +5,15 @@ named `lib`, `sdk` or `Sdk`. What it writes under `docs/`:
 
 - `Header/Header.md`: every header, the page it belongs to, and the types and prototypes it declares.
 - `Blobs/Blobs.md`: every `@blob` tag of the code, linked to the symbol that carries it.
-- `Source/`: the source tree mirrored one to one. A header and a source with the same stem and the same folder below
-  `include` or `src` become one PascalCase page with a Data section and a Functions section.
+- Mirrored code pages under `docs/<root>/...` matching the exact folder structure, casing and nesting of the code
+  (`src/`, `Source/`, `include/`, `Include/`). A header and a source with the same stem and subpath pair onto the
+  source page with a Data section and a Functions section. Header-only units stay under their own include root.
 - `Artifacts/overview-<version>.svg`: on a decomp with a `map_link`, the overview picture that Home links to the map.
 - one marked block in each of `Home.md` and `_Sidebar.md`.
 - `Findings/`: an optional folder of human authored pages. The generator keeps the hand text and writes a marked
   navbar block on top and a marked Related footer block at the bottom of each page.
 
-Every page of `Source/` opens with a navbar `Prev | Up | Next` and closes with a Related footer: `Uses` and `Used By`
+Every mirrored code page opens with a navbar `Prev | Up | Next` and closes with a Related footer: `Uses` and `Used By`
 come from the real `#include` lines, and `Related Blobs` link the `@blob` tags of the page.
 
 The docblock tags, read on a function, a struct, a union and an enum:
@@ -50,6 +51,7 @@ from cakeunbake.project import Project, ProjectError
 SKIPPED_DIRS = frozenset({"lib", "sdk", "Sdk"})
 SOURCE_DIRS = ("src", "Source")
 INCLUDE_DIRS = ("include", "Include")
+CODE_DOC_ROOTS = frozenset((*SOURCE_DIRS, *INCLUDE_DIRS))
 DOCS = "docs"
 SOURCE = "Source"
 HEADER = "Header"
@@ -66,12 +68,11 @@ NAV_BEGIN = "<!-- cakeunbake:nav:begin -->"
 NAV_END = "<!-- cakeunbake:nav:end -->"
 FOOT_BEGIN = "<!-- cakeunbake:related:begin -->"
 FOOT_END = "<!-- cakeunbake:related:end -->"
-LINK_NAME = re.compile(r"\]\(([A-Za-z][A-Za-z0-9]*)(?:#[\w-]*)?\)")
+LINK_TARGET = re.compile(r"\]\(([^)\s#]+)(?:#[\w-]*)?\)")
 RESERVED = frozenset({"Home", "Header", "Blobs", "Meta"})
 GENERATED = "<!-- cakeunbake:generated, do not edit by hand -->"
 BEGIN = "<!-- cakeunbake:modules:begin -->"
 END = "<!-- cakeunbake:modules:end -->"
-PASCAL = re.compile(r"(?!.*[A-Z]{3})(?=[A-Za-z0-9]*[a-z0-9])[A-Z][A-Za-z0-9]*")
 BLOCK = re.compile(r"/\*\*(?!/)(.*?)\*/", re.S)
 TAG = re.compile(r"^@(\w+)\b\s*(.*)$", re.S)
 MODULE_TAG = re.compile(r"^[ \t]*(?:/\*\*|\*)?[ \t]*@module\b", re.M)
@@ -79,7 +80,7 @@ INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*["<]([^">\n]+)[">]', re.M)
 
 
 class SpecError(ProjectError):
-    """The code cannot become a handbook: a name with no PascalCase form, a stale tag, or one name twice."""
+    """The code cannot become a handbook: a stale tag or a reserved root name."""
 
 
 @dataclass(frozen=True)
@@ -149,10 +150,11 @@ class Symbol:
 
 @dataclass
 class Page:
-    """One page of `Source/`: the units of one stem in one mirrored folder."""
+    """One mirrored code page: exact root folder, exact nested folders, and exact stem casing."""
 
     name: str
     dirs: tuple[str, ...]
+    root_dir: str = ""
     sources: list[str] = field(default_factory=list)
     symbols: list[Symbol] = field(default_factory=list)
     uses: list[str] = field(default_factory=list)
@@ -163,7 +165,12 @@ class Page:
 
     @property
     def relpath(self) -> Path:
-        return Path(SOURCE, *self.dirs, f"{self.name}.md")
+        parts = ((self.root_dir,) if self.root_dir else ()) + self.dirs
+        return Path(*parts, f"{self.name}.md")
+
+    @property
+    def key(self) -> str:
+        return self.relpath.with_suffix("").as_posix()
 
     @property
     def blobs(self) -> list[tuple[Symbol, str]]:
@@ -222,38 +229,15 @@ def symbols(text: str, rel: str) -> list[Symbol]:
     return sorted(out, key=lambda s: s.line)
 
 
-def pascal(part: str) -> str:
-    """The PascalCase of a path part: `actor_ai` and `actor-ai` and `actorAi` all give `ActorAi`."""
-    words: list[str] = []
-    for chunk in re.split(r"[^A-Za-z0-9]+", part):
-        words += re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+|\d+", chunk)
-    if any(len(w) > 1 for w in words):
-        merged: list[str] = []
-        run: list[str] = []
-        for w in words:
-            if len(w) == 1 and w.isalpha():
-                run.append(w)
-            else:
-                if len(run) >= 2:
-                    merged.append("".join(run))
-                else:
-                    merged.extend(run)
-                run = []
-                merged.append(w)
-        if len(run) >= 2:
-            merged.append("".join(run))
-        else:
-            merged.extend(run)
-        words = merged
-    name = "".join(w.capitalize() for w in words)
-    if not PASCAL.fullmatch(name):
-        raise SpecError(f"{part!r} has no PascalCase form, rename it so each word has two or more characters")
-    return name
-
-
 def anchor(heading: str) -> str:
     """The GitHub heading anchor of a heading text."""
     return re.sub(r"[^a-z0-9 _-]", "", heading.lower()).replace(" ", "-")
+
+
+def rel_link(from_page: Path, to_page: Path, frag: str = "") -> str:
+    """Relative POSIX Markdown link from `from_page` to `to_page`, preserving exact casing."""
+    target = os.path.relpath(to_page.as_posix(), from_page.parent.as_posix()).replace(os.sep, "/")
+    return f"{target}#{frag}" if frag else target
 
 
 def _merge(found: list[Symbol]) -> list[Symbol]:
@@ -275,17 +259,17 @@ def _merge(found: list[Symbol]) -> list[Symbol]:
     return list(kept.values())
 
 
-def mirror_dirs(rel: str) -> tuple[str, ...]:
-    """The folders of a unit below its include or src root, kept as written: `src/game/ai/pick.c` gives `game/ai`."""
-    parts = Path(rel).parts[:-1]
-    if parts and parts[0] in (*SOURCE_DIRS, *INCLUDE_DIRS):
-        parts = parts[1:]
-    return tuple(parts)
+def split_code_path(rel: str) -> tuple[str, tuple[str, ...], str]:
+    """Split a repo-relative unit path into `(root_dir, sub_dirs, stem)` with exact casing."""
+    parts = Path(rel).parts
+    if len(parts) > 1 and parts[0] in CODE_DOC_ROOTS:
+        return parts[0], tuple(parts[1:-1]), Path(rel).stem
+    return "", tuple(parts[:-1]), Path(rel).stem
 
 
 def _strip_root(rel: str) -> str:
     parts = Path(rel).parts
-    return Path(*parts[1:]).as_posix() if len(parts) > 1 and parts[0] in (*SOURCE_DIRS, *INCLUDE_DIRS) else rel
+    return Path(*parts[1:]).as_posix() if len(parts) > 1 and parts[0] in CODE_DOC_ROOTS else rel
 
 
 def _owner(target: str, from_rel: str, units: dict[str, str]) -> str | None:
@@ -299,12 +283,15 @@ def _owner(target: str, from_rel: str, units: dict[str, str]) -> str | None:
 
 
 def build_pages(root: Path, sources: list[Path]) -> list[Page]:
-    """The pages of the units, sorted by folder then name, with their `Uses` and `Used By` filled from the includes.
+    """The mirrored pages of the units, sorted by folder then name, with `Uses` and `Used By` from includes.
 
-    A unit with no symbol gives no page. A header and a source with one stem in one folder give one page.
+    A unit with no symbol gives no page. A header and a source with one stem and subpath pair onto the source page;
+    header-only units stay under their own include root with exact casing and nesting.
     """
-    grouped: dict[tuple[tuple[str, ...], str], Page] = {}
+    parsed: list[tuple[str, str, tuple[str, ...], str, list[Symbol]]] = []
     texts: dict[str, str] = {}
+    source_roots: dict[tuple[tuple[str, ...], str], str] = {}
+
     for path in sorted(set(sources)):
         rel = Path(os.path.relpath(path, root)).as_posix()
         if SKIPPED_DIRS & set(Path(rel).parts[:-1]):
@@ -316,75 +303,75 @@ def build_pages(root: Path, sources: list[Path]) -> list[Page]:
         found = symbols(text, rel)
         if not found:
             continue
-        dirs = mirror_dirs(rel)
-        page = grouped.setdefault((dirs, Path(rel).stem), Page(pascal(Path(rel).stem), dirs))
+        top, dirs, stem = split_code_path(rel)
+        parsed.append((rel, top, dirs, stem, found))
+        if not is_header(rel) and top in SOURCE_DIRS:
+            source_roots.setdefault((dirs, stem), top)
+
+    grouped: dict[tuple[str, tuple[str, ...], str], Page] = {}
+    for rel, top, dirs, stem, found in parsed:
+        if is_header(rel) and top in INCLUDE_DIRS and (dirs, stem) in source_roots:
+            target_root = source_roots[(dirs, stem)]
+        else:
+            target_root = top
+        if not target_root and not dirs and stem in RESERVED:
+            raise SpecError(f"{rel} becomes the page {stem}, a name the handbook keeps, rename it")
+        page = grouped.setdefault((target_root, dirs, stem), Page(stem, dirs, target_root))
         page.sources.append(rel)
         page.symbols += found
-    pages = sorted(grouped.values(), key=lambda p: (p.dirs, p.name))
-    same_folder: dict[tuple[tuple[str, ...], str], Page] = {}
+
+    pages = sorted(grouped.values(), key=lambda p: (p.root_dir, p.dirs, p.name))
     for page in pages:
-        key = (page.dirs, page.name)
-        if key in same_folder:
-            first = same_folder[key]
-            raise SpecError(f"{page.sources[0]} and {first.sources[0]} both become the page {page.name}, rename one")
-        same_folder[key] = page
-    counts_by_name: dict[str, int] = {}
-    for page in pages:
-        counts_by_name[page.name] = counts_by_name.get(page.name, 0) + 1
-    for page in pages:
-        if page.name in RESERVED and not page.dirs:
-            raise SpecError(f"{page.sources[0]} becomes the page {page.name}, a name the handbook keeps, rename it")
-        if (page.name in RESERVED or counts_by_name[page.name] > 1) and page.dirs:
-            prefix = "".join(pascal(d) for d in page.dirs)
-            page.name = f"{prefix}{page.name}"
-    seen: dict[str, Page] = {}
-    for page in pages:
-        if page.name in RESERVED:
-            raise SpecError(f"{page.sources[0]} becomes the page {page.name}, a name the handbook keeps, rename it")
-        if page.name in seen:
-            first = seen[page.name]
-            raise SpecError(f"{page.sources[0]} and {first.sources[0]} both become the page {page.name}, rename one")
-        seen[page.name] = page
+        page.sources = sorted(page.sources)
         page.symbols = _merge(page.symbols)
         counts: dict[str, int] = {}
         for symbol in page.symbols:
             base = anchor(symbol.title)
             symbol.anchor = base if counts.get(base, 0) == 0 else f"{base}-{counts[base]}"
             counts[base] = counts.get(base, 0) + 1
-    owner_of = {rel: page.name for page in pages for rel in page.sources}
-    by_name = {p.name: p for p in pages}
+
+    owner_of = {rel: page.key for page in pages for rel in page.sources}
+    by_key = {p.key: p for p in pages}
     for page in pages:
         uses: set[str] = set()
         for rel in page.sources:
             for target in INCLUDE.findall(texts[rel]):
-                name = _owner(target, rel, owner_of)
-                if name and name != page.name:
-                    uses.add(name)
+                key = _owner(target, rel, owner_of)
+                if key and key != page.key:
+                    uses.add(key)
         page.uses = sorted(uses)
-        for name in page.uses:
-            by_name[name].used_by.append(page.name)
+        for key in page.uses:
+            by_key[key].used_by.append(page.key)
     for page in pages:
         page.used_by = sorted(set(page.used_by))
     return pages
 
 
-def _link(page: Page, s: Symbol) -> str:
-    return f"[{page.name} {s.title}]({page.name}#{s.anchor})"
+def _labels(pages: list[Page]) -> dict[str, str]:
+    """Display label per page key: exact stem when unique, exact key when multiple folders share a stem."""
+    counts: dict[str, int] = {}
+    for p in pages:
+        counts[p.name] = counts.get(p.name, 0) + 1
+    return {p.key: (p.name if counts[p.name] == 1 else p.key) for p in pages}
 
 
-def _names(names: list[str], anchor_name: str = "") -> str:
-    return ", ".join(f"[{n}]({n}{anchor_name})" for n in names) if names else "none"
+def _page_links(from_page: Path, keys: list[str], by_key: dict[str, Page], labels: dict[str, str]) -> str:
+    if not keys:
+        return "none"
+    return ", ".join(f"[{labels[k]}]({rel_link(from_page, by_key[k].relpath)})" for k in keys)
 
 
 def navbar(pages: list[Page], i: int) -> str:
     """The top breadcrumb of page `i`: Prev, Up and Next. Up is Home. A missing end reads as plain text."""
-    prev = f"[Prev]({pages[i - 1].name})" if i > 0 else "Prev"
-    nxt = f"[Next]({pages[i + 1].name})" if i + 1 < len(pages) else "Next"
-    return f"{prev} | [Up](Home) | {nxt}"
+    page = pages[i]
+    prev = f"[Prev]({rel_link(page.relpath, pages[i - 1].relpath)})" if i > 0 else "Prev"
+    up = f"[Up]({rel_link(page.relpath, Path(HOME))})"
+    nxt = f"[Next]({rel_link(page.relpath, pages[i + 1].relpath)})" if i + 1 < len(pages) else "Next"
+    return f"{prev} | {up} | {nxt}"
 
 
-def source_page(pages: list[Page], i: int) -> str:
-    """One page of `Source/`: navbar, a Data and a Functions section with each bug and hazard on its symbol, footer."""
+def source_page(pages: list[Page], i: int, by_key: dict[str, Page], labels: dict[str, str]) -> str:
+    """One mirrored code page: navbar, Data and Functions sections with bugs/hazards inline, and Related footer."""
     page = pages[i]
     lines = [GENERATED, "", navbar(pages, i), "", f"# {page.name}", ""]
     lines += ["Source: " + ", ".join(f"`{s}`" for s in page.sources), ""]
@@ -415,18 +402,23 @@ def source_page(pages: list[Page], i: int) -> str:
             lines += [f"Note: {n}" for n in s.doc.notes]
             if s.doc.notes:
                 lines.append("")
-    blobs = _names(["Blobs"], f"#{anchor(page.name)}") if page.blobs else "none"
+    blobs = f"[Blobs]({rel_link(page.relpath, Path(BLOBS_PAGE), anchor(page.key))})" if page.blobs else "none"
     lines += ["---", "", "## Related", ""]
-    lines += [f"- Uses: {_names(page.uses)}", f"- Used By: {_names(page.used_by)}", f"- Related Blobs: {blobs}"]
+    lines += [
+        f"- Uses: {_page_links(page.relpath, page.uses, by_key, labels)}",
+        f"- Used By: {_page_links(page.relpath, page.used_by, by_key, labels)}",
+        f"- Related Blobs: {blobs}",
+    ]
     return "\n".join(lines).rstrip() + "\n"
 
 
-def header_page(pages: list[Page]) -> str:
+def header_page(pages: list[Page], labels: dict[str, str]) -> str:
     """`Header/Header.md`: each header with its page and every symbol it declares, bug and hazard notes inline."""
+    here = Path(HEADER_PAGE)
     lines = [
         GENERATED,
         "",
-        "[Up](Home)",
+        f"[Up]({rel_link(here, Path(HOME))})",
         "",
         "# Header",
         "",
@@ -435,27 +427,39 @@ def header_page(pages: list[Page]) -> str:
     ]
     owned = sorted(((rel, p) for p in pages for rel in p.sources if is_header(rel)), key=lambda pair: pair[0])
     for rel, page in owned:
-        lines += [f"## {rel}", "", f"Page: [{page.name}]({page.name})", ""]
+        lbl = labels[page.key]
+        lines += [f"## {rel}", "", f"Page: [{lbl}]({rel_link(here, page.relpath)})", ""]
         for s in (s for s in page.symbols if s.path == rel):
             notes = [*(f"Bug: {b}" for b in s.doc.bugs), *(f"Hazard: {h}" for h in s.doc.hazards)]
             text = " ".join([s.doc.summary or "No docblock yet.", *notes])
-            lines.append(f"- {_link(page, s)}: {text}")
+            lines.append(f"- [{lbl} {s.title}]({rel_link(here, page.relpath, s.anchor)}): {text}")
         lines.append("")
     if not owned:
         lines.append("No header holds a docblock yet.")
     return "\n".join(lines).rstrip() + "\n"
 
 
-def blobs_page(pages: list[Page]) -> str:
+def blobs_page(pages: list[Page], labels: dict[str, str]) -> str:
     """`Blobs/Blobs.md`: every `@blob` tag, one section per page, each linked to the symbol that carries it."""
-    lines = [GENERATED, "", "[Up](Home)", "", "# Blobs", "", "Every `@blob` tag of the code, linked to its symbol.", ""]
+    here = Path(BLOBS_PAGE)
+    lines = [
+        GENERATED,
+        "",
+        f"[Up]({rel_link(here, Path(HOME))})",
+        "",
+        "# Blobs",
+        "",
+        "Every `@blob` tag of the code, linked to its symbol.",
+        "",
+    ]
     count = 0
     for page in pages:
         if not page.blobs:
             continue
-        lines += [f"## {page.name}", ""]
+        lbl = labels[page.key]
+        lines += [f"## {page.key}", ""]
         for s, text in page.blobs:
-            lines.append(f"- {_link(page, s)}: {text}")
+            lines.append(f"- [{lbl} {s.title}]({rel_link(here, page.relpath, s.anchor)}): {text}")
             count += 1
         lines.append("")
     if not count:
@@ -468,7 +472,7 @@ def _count(n: int, word: str) -> str:
 
 
 def tree_lines(pages: list[Page], counts: bool, base: int = 0) -> list[str]:
-    """The mirrored source tree as a nested list: a folder, its own pages, then its sub folders."""
+    """The mirrored code tree for one root folder as a nested list: pages first, then sub folders."""
     lines: list[str] = []
 
     def walk(prefix: tuple[str, ...]) -> None:
@@ -478,7 +482,7 @@ def tree_lines(pages: list[Page], counts: bool, base: int = 0) -> list[str]:
                 note = ""
                 if counts:
                     note = f": {_count(len(p.of(DATA)), 'type')}, {_count(len(p.of(FUNCTIONS)), 'function')}"
-                lines.append(f"{'  ' * depth}- [{p.name}]({p.name}){note}")
+                lines.append(f"{'  ' * depth}- [{p.name}]({p.relpath.as_posix()}){note}")
         width = len(prefix)
         for folder in sorted({p.dirs[width] for p in pages if len(p.dirs) > width and p.dirs[:width] == prefix}):
             lines.append(f"{'  ' * depth}- {folder}")
@@ -497,22 +501,33 @@ def home_block(pages: list[Page], overview: Overview | None, findings: list[str]
     if overview:
         lines += [overview_image(overview), ""]
     lines += [
-        "- [Header](Header): every header and the symbols it declares.",
-        "- [Blobs](Blobs): every `@blob` tag of the code.",
-        "",
-        "### Source",
-        "",
+        f"- [Header]({HEADER_PAGE}): every header and the symbols it declares.",
+        f"- [Blobs]({BLOBS_PAGE}): every `@blob` tag of the code.",
     ]
-    lines += tree_lines(pages, counts=True) or ["No source page has a docblock yet."]
+    roots = sorted({p.root_dir for p in pages})
+    if roots:
+        for root_dir in roots:
+            sub = [p for p in pages if p.root_dir == root_dir]
+            lines += ["", f"### {root_dir or SOURCE}", ""]
+            lines += tree_lines(sub, counts=True)
+    else:
+        lines += ["", f"### {SOURCE}", "", "No source page has a docblock yet."]
     if findings:
-        lines += ["", "### Findings", "", *(f"- [{n}]({n})" for n in findings)]
+        lines += ["", "### Findings", "", *(f"- [{n}]({FINDINGS}/{n}.md)" for n in findings)]
     return "\n".join([*lines, END]) + "\n"
 
 
 def sidebar_block(pages: list[Page], findings: list[str]) -> str:
-    lines = [BEGIN, "- [Header](Header)", "- [Blobs](Blobs)", f"- {SOURCE}", *tree_lines(pages, False, base=1)]
+    lines = [BEGIN, f"- [Header]({HEADER_PAGE})", f"- [Blobs]({BLOBS_PAGE})"]
+    roots = sorted({p.root_dir for p in pages})
+    if roots:
+        for root_dir in roots:
+            sub = [p for p in pages if p.root_dir == root_dir]
+            lines += [f"- {root_dir or SOURCE}", *tree_lines(sub, False, base=1)]
+    else:
+        lines.append(f"- {SOURCE}")
     if findings:
-        lines += [f"- {FINDINGS}", *(f"  - [{n}]({n})" for n in findings)]
+        lines += [f"- {FINDINGS}", *(f"  - [{n}]({FINDINGS}/{n}.md)" for n in findings)]
     return "\n".join([*lines, END]) + "\n"
 
 
@@ -573,31 +588,68 @@ def _finding_body(text: str) -> str:
 def finding_texts(pages: list[Page], out: Path) -> dict[Path, str]:
     """Every finding with its generated navbar on top and Related footer at the bottom, hand text kept as written.
 
-    `Uses` are the source pages the finding links, `Used By` the findings that link it, and `Related Blobs` is the
-    Blobs link when the finding links it.
+    `Uses` are the mirrored code pages the finding links, `Used By` the findings that link it, and `Related Blobs` is
+    the Blobs link when the finding links it.
     """
     paths = finding_paths(out)
     bodies = {p: _finding_body(p.read_text(encoding="utf-8")) for p in paths}
-    linked = {p: set(LINK_NAME.findall(b)) for p, b in bodies.items()}
-    known = {pg.name for pg in pages}
+    by_rel = {p.relpath.as_posix(): p for p in pages}
+    by_key = {p.key: p for p in pages}
+    labels = _labels(pages)
+    finding_stems = {p.stem for p in paths}
+
+    linked_pages: dict[Path, set[str]] = {p: set() for p in paths}
+    linked_findings: dict[Path, set[str]] = {p: set() for p in paths}
+    links_blobs: dict[Path, bool] = {p: False for p in paths}
+
+    for path, body in bodies.items():
+        here_rel = path.relative_to(out)
+        for raw in LINK_TARGET.findall(body):
+            if raw.startswith(("http://", "https://", "mailto:")):
+                continue
+            norm = os.path.normpath(os.path.join(here_rel.parent.as_posix(), raw)).replace(os.sep, "/")
+            if norm in by_rel:
+                linked_pages[path].add(by_rel[norm].key)
+            elif f"{norm}.md" in by_rel:
+                linked_pages[path].add(by_rel[f"{norm}.md"].key)
+            if norm == BLOBS_PAGE or raw in ("Blobs", "Blobs.md"):
+                links_blobs[path] = True
+            stem = Path(raw).stem
+            if stem in finding_stems:
+                linked_findings[path].add(stem)
+
     result: dict[Path, str] = {}
     for i, path in enumerate(paths):
-        prev = f"[Prev]({paths[i - 1].stem})" if i > 0 else "Prev"
-        nxt = f"[Next]({paths[i + 1].stem})" if i + 1 < len(paths) else "Next"
-        used_by = sorted(q.stem for q in paths if q != path and path.stem in linked[q])
-        blobs = "[Blobs](Blobs)" if "Blobs" in linked[path] else "none"
-        top = f"{NAV_BEGIN}\n{prev} | [Up](Home) | {nxt}\n{NAV_END}"
-        foot = [FOOT_BEGIN, "---", "", "## Related", "", f"- Uses: {_names(sorted(linked[path] & known))}"]
-        foot += [f"- Used By: {_names(used_by)}", f"- Related Blobs: {blobs}", FOOT_END]
+        here_rel = path.relative_to(out)
+        prev = f"[Prev]({paths[i - 1].name})" if i > 0 else "Prev"
+        up = f"[Up]({rel_link(here_rel, Path(HOME))})"
+        nxt = f"[Next]({paths[i + 1].name})" if i + 1 < len(paths) else "Next"
+        used_by = sorted(q.stem for q in paths if q != path and path.stem in linked_findings[q])
+        used_by_txt = ", ".join(f"[{n}]({n}.md)" for n in used_by) if used_by else "none"
+        blobs = f"[Blobs]({rel_link(here_rel, Path(BLOBS_PAGE))})" if links_blobs[path] else "none"
+        top = f"{NAV_BEGIN}\n{prev} | {up} | {nxt}\n{NAV_END}"
+        foot = [
+            FOOT_BEGIN,
+            "---",
+            "",
+            "## Related",
+            "",
+            f"- Uses: {_page_links(here_rel, sorted(linked_pages[path]), by_key, labels)}",
+            f"- Used By: {used_by_txt}",
+            f"- Related Blobs: {blobs}",
+            FOOT_END,
+        ]
         result[path] = f"{top}\n\n{bodies[path]}\n\n" + "\n".join(foot) + "\n"
     return result
 
 
 def generate(pages: list[Page], out: Path, overview: Overview | None = None) -> dict[Path, str]:
     """Every file the generator owns, as path and full text. `Home.md` and `_Sidebar.md` keep their own text."""
-    files = {out / HEADER_PAGE: header_page(pages), out / BLOBS_PAGE: blobs_page(pages)}
+    by_key = {p.key: p for p in pages}
+    labels = _labels(pages)
+    files = {out / HEADER_PAGE: header_page(pages, labels), out / BLOBS_PAGE: blobs_page(pages, labels)}
     for i, page in enumerate(pages):
-        files[out / page.relpath] = source_page(pages, i)
+        files[out / page.relpath] = source_page(pages, i, by_key, labels)
     if overview:
         ov_path = out / ARTIFACTS / overview.file
         keep_existing = (

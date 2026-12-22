@@ -25,7 +25,7 @@ It skips any folder named `lib`, `sdk` or `Sdk`.
 - `Header` lists each header with its page and the symbols it declares.
 - `Blobs` lists every `@blob` tag with a link to its symbol.
 - `Artifacts` holds the overview SVG of a decomp.
-- `Source` mirrors the folders of the code. A header and a source of one stem make one PascalCase page.
+- Mirrored code folders match the code tree with exact folder structure, casing and nesting. Paired headers join their source page.
 - Each source page has a Data section for structs, unions and enums, and a Functions section.
 - A `@bug` or `@hazard` prints right under the signature of the symbol it marks. No separate index lists them.
 - `Findings` holds hand written pages. The generator adds their navbar and footer.

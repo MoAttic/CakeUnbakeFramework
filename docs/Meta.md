@@ -11,30 +11,32 @@ Every rule about how documentation is written, named, generated or kept MUST liv
 - A tracked `wiki/` folder MUST NOT exist.
 - The wiki sync workflow MUST publish `docs/` to the wiki. It MUST NOT publish another folder.
 - `docs/` MUST track `Home.md`, `_Sidebar.md` and `Meta.md`.
-- A repository with code under include or src MUST track `docs/Header/`, `docs/Blobs/` and `docs/Source/`.
+- A repository with code under include or src MUST track `docs/Header/`, `docs/Blobs/`, and mirrored code folders under `docs/` matching the exact folder structure, casing, and nesting (`src/`, `Source/`, `include/`, `Include/`).
 - `docs/Artifacts/` holds every svg and json file. A loose svg or json file in the docs root MUST fail `wiki.artifacts`.
-- `docs/Source/` MUST mirror the include and src folders 1 to 1. A folder with no counterpart MUST fail `wiki.source-mirror`.
+- Every mirrored code page under `docs/src/`, `docs/Source/`, `docs/include/`, or `docs/Include/` MUST match a real code file with exact folder nesting and casing. Any mismatch MUST fail `wiki.source-mirror`.
 - `docs/Findings/` MAY exist. It is the only folder of human authored discoveries.
 - Other subfolders of `docs/` MAY nest to any depth.
 
 ## File names
 
-- Every Markdown file in `docs/`, in any subfolder, MUST have a strict PascalCase name, such as `BuildCaching.md`.
-- A name MUST NOT hold a hyphen, an underscore, a space or a run of capitals.
+- Every non-mirrored Markdown file in `docs/` MUST have a strict PascalCase name, such as `BuildCaching.md`.
+- A non-mirrored name MUST NOT hold a hyphen, an underscore, a space or a run of capitals.
 - A digit MUST follow a word, as in `Phase4ShimRemoval.md`.
-- `_Sidebar.md` is the only exception.
-- A basename MUST be unique across all of `docs/`. A flat wiki link names the basename only.
+- `_Sidebar.md` is the only exception among non-mirrored pages.
+- A non-mirrored basename MUST be unique across `docs/`.
+- Mirrored code pages MUST keep the exact folder nesting and stem casing of their source or header file.
 - A renamed page MUST update every link that points to it.
 
 ## Generated pages
 
 - `cakeunbake spec` MUST read every unit under the include and src folders, headers and sources alike.
 - It MUST skip every folder named `lib`, `sdk` or `Sdk`.
-- It MUST pair a header and a source of one stem and one folder into one PascalCase page under `docs/Source/`.
-- A source page MUST hold a Data section and a Functions section.
+- It MUST pair a header and a source of one stem and subpath onto the mirrored source page.
+- Header-only units MUST stay under their own mirrored include folder with exact casing.
+- A mirrored code page MUST hold a Data section and a Functions section.
 - It MUST write `docs/Header/Header.md` and `docs/Blobs/Blobs.md`.
-- A source page MUST open with a navbar of Prev, Up and Next links.
-- A source page MUST close with a Related footer of Uses, Used By and Related Blobs.
+- A mirrored code page MUST open with a navbar of Prev, Up and Next relative links.
+- A mirrored code page MUST close with a Related footer of Uses, Used By and Related Blobs.
 - Uses and Used By MUST come from the real include lines. Related Blobs MUST come from the `@blob` tags.
 - `@bug` and `@hazard` notes MUST print on the struct or function they mark. No separate index page exists.
 - A generated page starts with the generated marker. A person MUST NOT edit it.

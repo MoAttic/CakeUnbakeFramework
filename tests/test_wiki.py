@@ -225,15 +225,24 @@ def test_library_code_alone_needs_no_anatomy_folders(tmp_path: Path) -> None:
     assert check(tmp_path) == []
 
 
-def test_the_source_folder_mirrors_a_real_folder(tmp_path: Path) -> None:
+def test_the_code_docs_mirror_exact_folders_and_casing(tmp_path: Path) -> None:
     seed(tmp_path)
-    (tmp_path / "include" / "game").mkdir(parents=True)
-    (tmp_path / "docs" / "Source" / "game").mkdir(parents=True)
-    (tmp_path / "docs" / "Source" / "ghost").mkdir()
-    (tmp_path / "docs" / "Source" / "Top.md").write_text(f"{GENERATED}\n\nx\n")
-    (tmp_path / "docs" / "Source" / "game" / "Actor.md").write_text(f"{GENERATED}\n\nx\n")
-    (tmp_path / "docs" / "Source" / "ghost" / "Ghost.md").write_text(f"{GENERATED}\n\nx\n")
-    assert found(tmp_path) == [("wiki.source-mirror", "docs/Source/ghost/Ghost.md")]
+    (tmp_path / "src" / "game").mkdir(parents=True)
+    (tmp_path / "src" / "game" / "actor_ai.c").write_text("void f(void) {}\n")
+    (tmp_path / "docs" / "Header").mkdir()
+    (tmp_path / "docs" / "Header" / "Header.md").write_text(f"{GENERATED}\n\n# Header\n")
+    (tmp_path / "docs" / "Blobs").mkdir()
+    (tmp_path / "docs" / "Blobs" / "Blobs.md").write_text(f"{GENERATED}\n\n# Blobs\n")
+    (tmp_path / "docs" / "src" / "game").mkdir(parents=True)
+    (tmp_path / "docs" / "src" / "game" / "actor_ai.md").write_text(f"{GENERATED}\n\nx\n")
+    assert check(tmp_path) == []
+    (tmp_path / "docs" / "src" / "game" / "ActorAi.md").write_text(f"{GENERATED}\n\nx\n")
+    (tmp_path / "docs" / "Source" / "ghost").mkdir(parents=True)
+    (tmp_path / "docs" / "Source" / "ghost" / "ghost.md").write_text(f"{GENERATED}\n\nx\n")
+    assert found(tmp_path) == [
+        ("wiki.source-mirror", "docs/Source/ghost/ghost.md"),
+        ("wiki.source-mirror", "docs/src/game/ActorAi.md"),
+    ]
 
 
 def test_a_finding_is_linted_as_prose_but_needs_no_keyword(tmp_path: Path) -> None:

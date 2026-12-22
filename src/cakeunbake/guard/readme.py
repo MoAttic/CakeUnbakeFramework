@@ -47,7 +47,7 @@ INTRO = re.compile(r"A matching decompilation of \*(?P<title>.+)\*(?: for the .+
 BAR = r"\[[█▒░]{20}\]  +\d{1,3}\.\d\d%(?: \(~\d{1,3}\.\d\d%\))?  [\d,]+ of [\d,]+"
 ROW = re.compile(r"<code>(?P<label>\S+) +" + BAR + r"(?: bytes)?</code>")
 HEAD = re.compile(r"\| (?P<version>\S+) .* SHA256 `(?P<sha>[0-9a-f]{64})` \|")
-OVERVIEW = re.compile(r'(?:<a href="[^"]+">)?<img src="[^"]+\.svg" width="720">(?:</a>)?')
+OVERVIEW = re.compile(r'<a href="https?://[^"]+"><img src="[^"]+\.svg" width="720"></a>')
 HEADING = re.compile(r"(#{1,6}) +(.*)")
 LINK_LICENSE = "[CC0 1.0](LICENSE)"
 UNIT_ROWS = ("code", "data", "functions", "blobs")

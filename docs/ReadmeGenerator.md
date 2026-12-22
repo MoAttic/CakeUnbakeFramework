@@ -7,7 +7,7 @@
 - An optional centered Ko-fi badge on line 1. The generator always writes it.
 - Title `# <title> decompilation`, the matching decompilation line, and the no game content notice.
 - An optional centered restoration block, written only when a link or image is configured.
-- `## Progress` with the exact markers, an `all` row plus one row per version, the optional overview link, and one single column table per version holding its SHA256 and its code, data, functions and blobs rows.
+- `## Progress` with the exact markers, an `all` row plus one row per version, the optional website overview link when `map_link` is set, and one single column table per version holding its SHA256 and its code, data, functions and blobs rows.
 - `## License` and `## Dependencies` with the dependency markers.
 
 ## Configuration

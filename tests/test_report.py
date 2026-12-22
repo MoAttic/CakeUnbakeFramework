@@ -157,7 +157,7 @@ def test_readme_block_map_link_variants(tmp_path: Path) -> None:
         "us", rom_size=1000, code=(500, 0, 500), data=(0, 0, 500), functions=(1, 0, 1), blobs=(0, 0), sha256="a" * 64
     )
     plain = readme_block(_project(tmp_path, ["us"]), n64, [cart])
-    assert '\n\n<img src="docs/overview-us.svg" width="720">\n\n' in plain
+    assert "<img " not in plain
 
     with_link_only = readme_block(_project(tmp_path, ["us"], map_link="https://example.org/nrw/"), n64, [cart])
     assert '<a href="https://example.org/nrw/"><img src="docs/overview-us.svg" width="720"></a>' in with_link_only

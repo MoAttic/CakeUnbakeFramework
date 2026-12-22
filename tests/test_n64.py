@@ -145,7 +145,7 @@ def test_n64_end_to_end(n64_tree: Tree) -> None:
     assert "<!-- progress -->" in readme
     assert "functions [█████▒▒▒▒▒░░░░░░░░░░]  25.00% (~50.00%)  1 of 4" in readme
     assert f"us (NSYE, North America). SHA256 `{entry['sha256']}`" in readme
-    assert '<img src="docs/overview-us.svg" width="720">' in readme
+    assert "<img " not in readme
     assert "|---|" in readme.splitlines()
     assert (root / "docs" / "overview-us.svg").read_text().startswith("<svg")
     doc = json.loads((root / "docs" / "map-us.json").read_text())

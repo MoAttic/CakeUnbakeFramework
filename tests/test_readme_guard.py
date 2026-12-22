@@ -181,6 +181,14 @@ def test_the_badge_constant_is_the_one_line_the_generator_writes() -> None:
     assert GOLDEN.startswith(readme.KOFI + "\n\n# ")
 
 
-def test_disc_dump_notice_and_pascal_overview_svg_pass(tmp_path: Path) -> None:
-    disc = GOLDEN.replace("cartridge dump.", "disc dump.").replace("overview-us.svg", "Overview.svg")
+def test_disc_dump_notice_and_linked_overview_svg_pass(tmp_path: Path) -> None:
+    disc = GOLDEN.replace("cartridge dump.", "disc dump.").replace("overview-us-rev1.svg", "Overview.svg")
     assert check(seed(tmp_path, disc)) == []
+
+
+def test_unlinked_overview_image_without_website_link_fails(tmp_path: Path) -> None:
+    bare = GOLDEN.replace(
+        '<a href="https://itsmo.me/attic/cake-unbake/nrw/"><img src="Docs/overview-us-rev1.svg" width="720"></a>',
+        '<img src="docs/Artifacts/Overview.svg" width="720">',
+    )
+    assert rules(bare, tmp_path) == ["readme.progress"]

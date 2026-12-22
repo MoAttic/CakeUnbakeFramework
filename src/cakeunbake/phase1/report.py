@@ -462,17 +462,13 @@ def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) 
     ]
     top += [row(str(e["version"]), width, exact_bytes(e), reach_bytes(e), total_bytes(e), "bytes") for e in carts]
     block = [START, "<pre>" + "<br>".join(f"<code>{t}</code>" for t in top) + "</pre>"]
-    if project.map_version:
+    if project.map_version and project.map_link:
         image = f'<img src="{art_dir(project)}/overview-{project.map_version}.svg" width="720">'
-        if project.map_link:
-            href = project.map_link
-            if project.map_repo and "#" not in href:
-                href = f"{href}#{project.map_repo}-{project.map_version}"
-            overview = f'<a href="{href}">{image}</a>'
-        else:
-            overview = image
+        href = project.map_link
+        if project.map_repo and "#" not in href:
+            href = f"{href}#{project.map_repo}-{project.map_version}"
         block.append("")
-        block.append(overview)
+        block.append(f'<a href="{href}">{image}</a>')
     for e in carts:
         ver = str(e["version"])
         header_info = e.get("header", {})

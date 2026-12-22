@@ -12,7 +12,9 @@ progress.json is schema 2: one cart per version with the `code`, `data` and `fun
 exact and fuzzy together), the `blobs` no code or data region covers, and the parsed `header` block the plugin
 reads. docs/map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data
 and header spans by file offset. A tree with its own build writes `functions.tsv` and `data-exact.json` in these
-columns, and the report reads them the same way.
+columns, and the report reads them the same way. An optional `build/<v>/blobs-decoded.json` lists decoded blob spans
+as `[start, end]` pairs or `{start, end, name, kind}` objects by file offset. They are cut to the bytes no header,
+code or data covers, count exact, and fill the map `blobs` as `[name, start, size, kind]`.
 """
 
 from __future__ import annotations
@@ -73,6 +75,7 @@ class UnitFunction:
 class Measured:
     cart: dict[str, Any]
     functions: list[list[Any]]
+    blobs: list[list[Any]]
     spans: dict[str, list[tuple[int, int]]]
     data_spans: list[tuple[int, int]]
     unit_functions: list[UnitFunction]
@@ -90,6 +93,80 @@ def merge(ranges: list[tuple[int, int]], floor: int = 0) -> list[tuple[int, int]
         else:
             out.append((a, b))
     return out
+
+
+def _subtract(spans: list[tuple[int, int]], cut: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The spans with every byte of the merged, sorted `cut` ranges removed."""
+    out: list[tuple[int, int]] = []
+    for a, b in spans:
+        for c, d in cut:
+            if d <= a or c >= b:
+                continue
+            if c > a:
+                out.append((a, c))
+            a = max(a, d)
+            if a >= b:
+                break
+        if a < b:
+            out.append((a, b))
+    return out
+
+
+def _offset(value: Any, where: str) -> int:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ProjectError(f"{where} must be an integer ROM byte offset, got {value!r}")
+    return value
+
+
+def read_decoded(path: Path, head: int, rom_size: int, taken: list[tuple[int, int]]) -> list[list[Any]]:
+    """The decoded blob entries `[name, start, size, kind]` of `blobs-decoded.json`, or none when the file is absent.
+
+    Each entry is a `[start, end]` pair or an object with `start`, `end`, `name` and `kind`, by ROM byte offset.
+    Every span is clamped to [head, rom_size], cut by the merged `taken` ranges (code and data) and by the entries
+    before it, so no decoded byte overlaps another region or counts twice.
+    """
+    if not path.is_file():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ProjectError(f"{path} is not valid JSON: {exc}") from exc
+    if not isinstance(raw, list):
+        raise ProjectError(f"{path} must be a JSON list of [start, end] pairs or objects")
+    out: list[list[Any]] = []
+    claimed = list(taken)
+    for i, item in enumerate(raw):
+        where = f"{path} entry {i}"
+        if isinstance(item, list):
+            if len(item) != 2:
+                raise ProjectError(f"{where} must be a [start, end] pair")
+            start, end = _offset(item[0], where), _offset(item[1], where)
+            name, kind = f"blob_{start:08X}", "blob"
+        elif isinstance(item, dict):
+            missing = [k for k in ("start", "end", "name", "kind") if k not in item]
+            if missing:
+                raise ProjectError(f"{where} lacks {', '.join(missing)}")
+            start, end = _offset(item["start"], where), _offset(item["end"], where)
+            name, kind = item["name"], item["kind"]
+            if not isinstance(name, str) or not name or not isinstance(kind, str) or not kind:
+                raise ProjectError(f"{where} needs a non empty name and kind")
+        else:
+            raise ProjectError(f"{where} must be a [start, end] pair or an object")
+        if end < start:
+            raise ProjectError(f"{where} ends before it starts")
+        pieces = _subtract(merge([(start, min(end, rom_size))], head), claimed)
+        for a, b in pieces:
+            out.append([name, a, b - a, kind])
+        claimed = merge([*claimed, *pieces])
+    out.sort(key=lambda e: (e[1], e[0]))
+    merged: list[list[Any]] = []
+    for e in out:
+        last = merged[-1] if merged else None
+        if last and last[0] == e[0] and last[3] == e[3] and last[1] + last[2] == e[1]:
+            last[2] += e[2]
+        else:
+            merged.append(e)
+    return merged
 
 
 def _bucket(exact: int, fuzzy: int, total: int) -> dict[str, int]:
@@ -163,6 +240,14 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
     code_total = sum(b - a for a, b in code_spans)
     data_total = sum(b - a for a, b in data_spans)
     data_done = sum(b - a for a, b in data_exact)
+    blobs_total = max(0, len(program.data) - head - code_total - data_total)
+    blob_entries = read_decoded(
+        build_dir / "blobs-decoded.json", head, len(program.data), merge([*code_spans, *data_spans])
+    )
+    blobs_done = sum(int(e[2]) for e in blob_entries)
+    if blobs_done > blobs_total:
+        raise ProjectError(f"{build_dir / 'blobs-decoded.json'} decodes {blobs_done} of {blobs_total} blob bytes")
+    exact_spans.extend((int(e[1]), int(e[1]) + int(e[2])) for e in blob_entries)
     units = read_units(project.version_dir(version.name))
     facts = dict(version.facts)
     sha256 = facts.get("sha256") or hashlib.sha256(program.data).hexdigest()
@@ -178,7 +263,7 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
         "code": _bucket(code["exact"], code["fuzzy"], code_total),
         "data": _bucket(data_done, 0, data_total),
         "functions": _bucket(count["exact"], count["fuzzy"], len(rows)),
-        "blobs": {"decoded": 0, "total": max(0, len(program.data) - head - code_total - data_total)},
+        "blobs": {"decoded": blobs_done, "total": blobs_total},
         "header": header,
         "image": plugin.image_name(version, program),
         "sha256": sha256,
@@ -195,7 +280,13 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
     }
     code_unit_paths = [u.path for u in units if u.kind == "code"]
     return Measured(
-        cart, functions, {"exact": exact_spans, "fuzzy": fuzzy_spans}, data_spans, unit_functions, code_unit_paths
+        cart,
+        functions,
+        blob_entries,
+        {"exact": exact_spans, "fuzzy": fuzzy_spans},
+        data_spans,
+        unit_functions,
+        code_unit_paths,
     )
 
 
@@ -575,7 +666,7 @@ def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) ->
             "version": version,
             "rom_size": size,
             "fns": m.functions,
-            "blobs": [],
+            "blobs": m.blobs,
             "spans": {"data": [list(s) for s in m.data_spans], "platform": [[0, head]] if head else []},
         }
         (art / f"map-{version}.json").write_text(json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")

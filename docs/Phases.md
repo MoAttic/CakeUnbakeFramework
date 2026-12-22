@@ -21,6 +21,7 @@ Every port reaches all of these before Phase 3 shim removal. Phases 0 through 3 
 - **Docs (started here):** Record binary layout, compiler and toolchain provenance, segment map, and initial D2 architecture overview under `docs/`.
 - **100% blob mapping:** `versions/<v>/blobs.tsv` lists the image as contiguous named spans by file offset (`name`, `start`, `end`, `kind`). Every byte sits in exactly one span: no gap, no overlap, no unnamed span. Put back together, the spans hash to the hash of record. `cakeunbake blobs --write` starts the table from the regions of the dump, and `cakeunbake blobs` checks it.
 - External media and asset blobs (kinds `asset` and `media`) stay Phase 0 spans until Phase 3 decodes them. They are never program data.
+- Decoded blobs are optional and measured: `build/<v>/blobs-decoded.json` lists `[start, end]` pairs or `{start, end, name, kind}` objects by file offset. The report clamps each span to the image past the header, cuts away code and data bytes, merges overlaps, and counts what is left as decoded blob bytes (never more than the blob total). Without the file, none are decoded.
 - A verify receipt must carry a match verdict. With a blob table it must say the rebuild matches.
 - Exit gate: every declared version has dig tables 1 and 2 generated, and every version that keeps a blob table maps 100% of its bytes and hashes back.
 

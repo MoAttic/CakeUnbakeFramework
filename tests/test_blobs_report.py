@@ -1,0 +1,174 @@
+"""The optional `build/<v>/blobs-decoded.json` read by the report: decoded blob bytes, map blobs and overview."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+from conftest import Tree, seed_n64_build, seed_n64_map
+from test_n64 import run as run_n64
+
+from cakeunbake.phase1.load import load_program
+from cakeunbake.phase1.report import Measured, measure, read_decoded, svg, write_reports
+from cakeunbake.plugins.n64 import plugin as n64
+from cakeunbake.project import ProjectError, load
+
+# The synthetic cartridge: header 0..0x1000, code 0x1000..0x1050, data 0x1050..0x10D0, then the blob tail.
+HEAD, CODE_END, DATA_END, TAIL = 0x1000, 0x1050, 0x10D0, 0x200
+ROM_END = DATA_END + TAIL
+
+
+def measured(tree: Tree, blobs: Any = None, *, raw: str | None = None) -> tuple[Measured, Path]:
+    assert run_n64(tree, "dig") == 0
+    seed_n64_map(tree)
+    seed_n64_build(tree)
+    project = load(tree.root)
+    version = project.versions[0]
+    program = load_program(n64, version)
+    program = dataclasses.replace(program, data=program.data + bytes(TAIL))
+    path = project.build / version.name / "blobs-decoded.json"
+    if raw is not None:
+        path.write_text(raw, encoding="utf-8")
+    elif blobs is not None:
+        path.write_text(json.dumps(blobs), encoding="utf-8")
+    return measure(project, n64, version, program), path
+
+
+def test_absent_file_leaves_blobs_undecoded(n64_tree: Tree) -> None:
+    m, path = measured(n64_tree)
+    assert not path.exists()
+    assert m.cart["blobs"] == {"decoded": 0, "total": TAIL}
+    assert m.blobs == []
+    assert m.spans["exact"] == []
+    assert read_decoded(path, HEAD, ROM_END, []) == []
+
+
+def test_pairs_become_named_blob_entries(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [[0x10D0, 0x10F0], [0x1100, 0x1120]])
+    assert m.cart["blobs"] == {"decoded": 0x40, "total": TAIL}
+    assert m.blobs == [["blob_000010D0", 0x10D0, 0x20, "blob"], ["blob_00001100", 0x1100, 0x20, "blob"]]
+    assert (0x10D0, 0x10F0) in m.spans["exact"]
+    assert (0x1100, 0x1120) in m.spans["exact"]
+
+
+def test_named_objects_keep_name_and_kind(n64_tree: Tree) -> None:
+    objects = [
+        {"start": 0x1100, "end": 0x1180, "name": "textures", "kind": "asset"},
+        {"start": 0x10D0, "end": 0x1100, "name": "music", "kind": "media"},
+    ]
+    m, _ = measured(n64_tree, objects)
+    assert m.blobs == [["music", 0x10D0, 0x30, "media"], ["textures", 0x1100, 0x80, "asset"]]
+    assert m.cart["blobs"]["decoded"] == 0xB0
+    assert sum(b - a for a, b in m.spans["exact"]) == 0xB0
+
+
+def test_overlapping_spans_merge_without_double_count(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [[0x10D0, 0x1100], [0x10F0, 0x1130], [0x1130, 0x1140]])
+    assert m.blobs == [
+        ["blob_000010D0", 0x10D0, 0x30, "blob"],
+        ["blob_000010F0", 0x1100, 0x30, "blob"],
+        ["blob_00001130", 0x1130, 0x10, "blob"],
+    ]
+    assert m.cart["blobs"]["decoded"] == 0x70
+
+
+def test_same_name_overlap_joins_into_one_entry(n64_tree: Tree) -> None:
+    same = [
+        {"start": 0x10D0, "end": 0x1100, "name": "pack", "kind": "asset"},
+        {"start": 0x10F0, "end": 0x1140, "name": "pack", "kind": "asset"},
+    ]
+    m, _ = measured(n64_tree, same)
+    assert m.blobs == [["pack", 0x10D0, 0x70, "asset"]]
+
+
+def test_out_of_bounds_spans_clamp_to_head_and_rom_size(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [[ROM_END - 0x10, ROM_END + 0x5000], [DATA_END - 0x10, DATA_END + 0x10]])
+    assert m.blobs == [["blob_000010C0", DATA_END, 0x10, "blob"], ["blob_000012C0", ROM_END - 0x10, 0x10, "blob"]]
+    assert m.cart["blobs"]["decoded"] == 0x20
+
+
+def test_everything_out_of_bounds_decodes_nothing(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [[ROM_END, ROM_END + 0x100], [0, 0], [0x9000, 0x9100]])
+    assert m.blobs == []
+    assert m.cart["blobs"]["decoded"] == 0
+    assert m.spans["exact"] == []
+
+
+def test_whole_image_never_exceeds_blobs_total(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [[0, 10**9]])
+    assert m.blobs == [["blob_00000000", DATA_END, TAIL, "blob"]]
+    assert m.cart["blobs"]["decoded"] == m.cart["blobs"]["total"] == TAIL
+
+
+def test_header_overlap_is_cut_away(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [[0x0, 0x10D0 + 0x10]])
+    assert m.blobs == [["blob_00000000", DATA_END, 0x10, "blob"]]
+    assert all(a >= HEAD for a, _ in m.spans["exact"])
+
+
+def test_code_overlap_is_cut_away(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [{"start": 0x1040, "end": 0x1060, "name": "x", "kind": "asset"}])
+    assert m.blobs == []
+    assert m.cart["blobs"]["decoded"] == 0
+
+
+def test_data_overlap_is_cut_away_and_blob_tail_kept(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [{"start": 0x1060, "end": 0x10E0, "name": "x", "kind": "asset"}])
+    assert m.blobs == [["x", DATA_END, 0x10, "asset"]]
+    assert m.cart["blobs"]["decoded"] == 0x10
+
+
+def test_span_across_code_and_data_keeps_only_blob_bytes(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [[0x1020, DATA_END + 0x40]])
+    assert m.blobs == [["blob_00001020", DATA_END, 0x40, "blob"]]
+    for a, b in m.spans["exact"]:
+        assert a >= DATA_END and b <= ROM_END
+
+
+def test_decoded_spans_reach_overview_svg(n64_tree: Tree) -> None:
+    plain, _ = measured(n64_tree)
+    marked = dataclasses.replace(plain, spans={"exact": [(0, ROM_END)], "fuzzy": []})
+    assert svg(ROM_END, plain.spans) != svg(ROM_END, marked.spans)
+    decoded, _ = measured(n64_tree, [[DATA_END, ROM_END]])
+    assert svg(ROM_END, decoded.spans) != svg(ROM_END, plain.spans)
+
+
+def test_map_json_carries_blobs_and_empty_when_absent(n64_tree: Tree) -> None:
+    m, _ = measured(n64_tree, [{"start": 0x10D0, "end": 0x10F0, "name": "tex", "kind": "asset"}])
+    project = load(n64_tree.root)
+    write_reports(project, n64, [m])
+    doc = json.loads((n64_tree.root / "docs" / "map-us.json").read_text())
+    assert doc["blobs"] == [["tex", 0x10D0, 0x20, "asset"]]
+    progress = json.loads((n64_tree.root / "progress.json").read_text())
+    assert progress["carts"][0]["blobs"] == {"decoded": 0x20, "total": TAIL}
+
+    empty = dataclasses.replace(m, blobs=[])
+    write_reports(project, n64, [empty])
+    assert json.loads((n64_tree.root / "docs" / "map-us.json").read_text())["blobs"] == []
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "not json",
+        '{"start": 1}',
+        "[[1]]",
+        "[[1, 2, 3]]",
+        '[["a", "b"]]',
+        "[[1.5, 2]]",
+        "[[true, 2]]",
+        "[[10, 5]]",
+        '[{"start": 1, "end": 2}]',
+        '[{"start": 1, "end": 2, "name": "", "kind": "asset"}]',
+        '[{"start": 1, "end": 2, "name": "n", "kind": 7}]',
+        "[7]",
+    ],
+)
+def test_malformed_file_fails_fast(tmp_path: Path, raw: str) -> None:
+    path = tmp_path / "blobs-decoded.json"
+    path.write_text(raw, encoding="utf-8")
+    with pytest.raises(ProjectError):
+        read_decoded(path, HEAD, ROM_END, [])

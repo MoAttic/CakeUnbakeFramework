@@ -4,6 +4,7 @@
 
 ## Layout
 
+- An optional centered Ko-fi badge on line 1. The generator always writes it.
 - Title `# <title> decompilation`, the matching decompilation line, and the no game content notice.
 - An optional centered restoration block, written only when a link or image is configured.
 - `## Progress` with the exact markers, an `all` row plus one row per version, the optional overview link, and one single column table per version holding its SHA256 and its code, data, functions and blobs rows.
@@ -16,5 +17,11 @@ These keys sit in the `[report]` table of `cakeunbake.toml`.
 - `platform`, `docs_dir`, `map_version`, `map_link` and `map_repo` shape the intro and the overview image.
 - `restoration_link`, `restoration_image` and `restoration_alt` turn on the restoration block.
 - `dependencies` is a list of `[name, url]` pairs.
+
+The overview image sits in `<docs_dir>/Artifacts` when that folder exists, and in `<docs_dir>` otherwise.
+
+## The readme guard
+
+`cakeunbake check` runs the readme guard on every decomp repository, the ones with a `cakeunbake.toml`. It reads `README.md` against the layout above and allows no extra top level section, so Status, Setup, Commands and Layout sections are findings. The generated README always passes. A repository with another README MUST be regenerated or brought to this format by hand. See [Handoff](Handoff) for the rules.
 
 The `all` row counts the platform header bytes of each image as done, so a finished tree reads 100.00% of its image bytes.

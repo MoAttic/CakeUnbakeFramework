@@ -537,6 +537,7 @@ def test_a_plain_tree_runs_hygiene_and_names_every_skip(tmp_path: Path, capsys: 
     assert [line.split(":")[0] for line in out if "skipped" in line] == [
         "lint",
         "phase",
+        "readme",
         "release",
         "quality",
         "cache",
@@ -569,6 +570,7 @@ def test_a_decomp_tree_runs_lint_and_the_phase_structure(n64_tree: Tree, capsys:
     assert "structure.stub-file" in out
     assert "hygiene.rom" in out
     assert "release: skipped" in out
+    assert "readme: skipped" not in out and "\nreadme: " in out
 
 
 def test_an_unreadable_phase_state_is_a_finding(

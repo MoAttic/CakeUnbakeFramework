@@ -2,7 +2,8 @@
 
 Traits, read from the files:
 
-- decomp: `cakeunbake.toml` exists. Runs lint and the phase structure and claim rules.
+- decomp: `cakeunbake.toml` exists. Runs lint, the phase structure and claim rules, and the
+  canonical README rules.
 - port: a `CMakeLists.txt` sits in the root. Runs release, quality, cache and the scripting language rule.
 - decomp or port: the wiki rules, and the spec rules (fresh generated handbook, `@behavior` on every public function
   and struct).
@@ -21,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from cakeunbake import plugin as plugins
-from cakeunbake.guard import cache, hygiene, quality, release, spec, wiki
+from cakeunbake.guard import cache, hygiene, quality, readme, release, spec, wiki
 from cakeunbake.guard.cache import Finding
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import phases, structure_findings
@@ -85,6 +86,7 @@ def run(root: Path) -> list[Outcome]:
         ("hygiene", True, "", lambda: hygiene.check(root, port=traits.port and not traits.decomp)),
         ("lint", traits.decomp, f"no {FILE_NAME}, not a decomp repository", lambda: _lint(root)),
         ("phase", traits.decomp, f"no {FILE_NAME}, not a decomp repository", lambda: _structure(root)),
+        ("readme", traits.decomp, f"no {FILE_NAME}, not a decomp repository", lambda: readme.check(root)),
         ("release", traits.port, "no root CMakeLists.txt, not a port repository", lambda: release.check(root)),
         ("quality", traits.port, "no root CMakeLists.txt, not a port repository", lambda: quality.check(root)),
         ("cache", traits.port, "no root CMakeLists.txt, not a port repository", lambda: cache.check(root)),

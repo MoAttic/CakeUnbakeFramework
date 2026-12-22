@@ -17,7 +17,7 @@ A rule MUST NOT have a switch. A bypass of one layer is caught by the next.
 `cakeunbake check` MUST read the repository and run every guard that applies. It MUST name each guard it skips, with the reason.
 
 - Every repository runs hygiene.
-- A decomp repository has `cakeunbake.toml`. It runs lint and the phase structure rules.
+- A decomp repository has `cakeunbake.toml`. It runs lint, the phase structure rules and the readme rules.
 - A port repository has a root `CMakeLists.txt`. It runs release, quality and cache.
 - A decomp or a port repository runs the wiki rules and the spec freshness rules.
 - `cakeunbake plugins` prints the Console by Language matrix of the console and language plugins.
@@ -57,6 +57,19 @@ The exit code MUST be 1 when any guard that ran has a finding.
 - Recipes MUST live under `recipes/`. The `versions/` folder MUST hold one folder per version.
 - A folder MUST NOT be named for a phase.
 - A claim `[guard] phase = N` MUST fail while an earlier phase is open.
+
+## Readme rules
+
+A decomp repository MUST hold the one canonical `README.md` that [ReadmeGenerator](ReadmeGenerator) writes.
+The readme guard reads the text and names the rule, as `readme.title` or `readme.sections`.
+
+- Line 1 MAY be the centered Ko-fi badge. The H1 MUST end in `decompilation`, and the intro line MUST name the same title.
+- The no game content notice MUST follow the intro. A centered restoration card MAY follow it.
+- The H2 sections MUST be Progress, Development & Contributions, License and Dependencies, in that order.
+- The file MUST NOT hold any other H2 section such as Status, Setup, Commands or Layout, and MUST NOT hold an H3.
+- Progress MUST hold the progress markers, an `all` row, one row per version, and one single column table per version.
+- Each table MUST hold the SHA256 and the code, data, functions and blobs rows.
+- Development MUST link `CONTRIBUTING.md`, License MUST link the CC0 1.0 `LICENSE`, and Dependencies MUST hold the dependency markers.
 
 ## Wiki rules
 

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from cakeunbake.guard.readme import KOFI
 from cakeunbake.guard.source import definitions, strip
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units
 from cakeunbake.plugin import Plugin
@@ -421,6 +422,12 @@ def svg(size: int, spans: dict[str, list[tuple[int, int]]]) -> str:
     return "\n".join(out) + "\n"
 
 
+def art_dir(project: Project) -> str:
+    """The folder the overview images live in: `<docs>/Artifacts` when that folder exists, else the docs folder."""
+    artifacts = f"{project.docs_dir}/Artifacts"
+    return artifacts if (project.root / artifacts).is_dir() else project.docs_dir
+
+
 def _format_description(text: str) -> str:
     cleaned = text.strip()
     if not cleaned or not cleaned.strip("."):
@@ -456,7 +463,7 @@ def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) 
     top += [row(str(e["version"]), width, exact_bytes(e), reach_bytes(e), total_bytes(e), "bytes") for e in carts]
     block = [START, "<pre>" + "<br>".join(f"<code>{t}</code>" for t in top) + "</pre>"]
     if project.map_version:
-        image = f'<img src="{project.docs_dir}/overview-{project.map_version}.svg" width="720">'
+        image = f'<img src="{art_dir(project)}/overview-{project.map_version}.svg" width="720">'
         if project.map_link:
             href = project.map_link
             if project.map_repo and "#" not in href:
@@ -508,11 +515,12 @@ def restoration_block(project: Project) -> str:
 
 
 def render_readme(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
-    """The whole decomp README: title, notice, optional restoration block, progress, contributing, license, deps."""
+    """The whole decomp README: Ko-fi badge, title, notice, optional restoration block, then the four sections."""
     title = project.title
     where = f" for the {project.platform}" if project.platform else ""
     deps = "".join(f"- [{name}]({url})\n" for name, url in project.dependencies)
     return (
+        f"{KOFI}\n\n"
         f"# {title} decompilation\n\n"
         f"A matching decompilation of *{title}*{where}.\n\n"
         "> **This repository contains no game content.** You must supply a legally acquired cartridge dump.\n\n"
@@ -552,6 +560,7 @@ def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) ->
     (project.root / "progress.json").write_text(json.dumps(progress, sort_keys=True, indent=1) + "\n", encoding="utf-8")
     docs = project.root / project.docs_dir
     docs.mkdir(exist_ok=True)
+    art = project.root / art_dir(project)
     lines = []
     for m in measured:
         version = m.cart["version"]
@@ -567,7 +576,7 @@ def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) ->
         }
         (docs / f"map-{version}.json").write_text(json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")
         (docs / f"report-{version}.json").write_text(json.dumps(objdiff_report(m), indent=2) + "\n", encoding="utf-8")
-        (docs / f"overview-{version}.svg").write_text(svg(size, m.spans), encoding="utf-8")
+        (art / f"overview-{version}.svg").write_text(svg(size, m.spans), encoding="utf-8")
         states = ", ".join(f"{state} {n}" for state, n in _states(m.cart["functions"]))
         lines.append(
             f"report {version}: functions {states} of {m.cart['functions']['total']}; "

@@ -198,13 +198,7 @@ def check(root: Path) -> list[Finding]:
         or len(set(names)) != len(names)
     ):
         shown = ", ".join(f"`{n}`" for n in extra) or "the order or a repeat"
-        out.append(
-            Finding(
-                "readme.sections",
-                README,
-                f"only Progress, License and Dependencies in order: {shown}",
-            )
-        )
+        out.append(Finding("readme.sections", README, f"only Progress, License and Dependencies in order: {shown}"))
     for section in SECTIONS:
         if section not in bodies:
             out.append(Finding("readme.sections", README, f"the `## {section}` section is missing"))

@@ -165,10 +165,7 @@ def parse_progress(raw: dict[str, Any]) -> Metrics | None:
 
 def _git(root: Path, *args: str) -> str:
     proc = subprocess.run(
-        ["git", "-c", "core.quotepath=off", "-C", str(root), *args],
-        capture_output=True,
-        text=True,
-        check=False,
+        ["git", "-c", "core.quotepath=off", "-C", str(root), *args], capture_output=True, text=True, check=False
     )
     if proc.returncode != 0:
         raise ProjectError(f"git {' '.join(args)}: {proc.stderr.strip() or 'failed'}")
@@ -202,10 +199,7 @@ def extract_history(root: Path, progress_path: str = "progress.json") -> list[Hi
             continue
         sha, date_iso, subject = parts
         proc = subprocess.run(
-            ["git", "-C", str(root), "show", f"{sha}:{progress_path}"],
-            capture_output=True,
-            text=True,
-            check=False,
+            ["git", "-C", str(root), "show", f"{sha}:{progress_path}"], capture_output=True, text=True, check=False
         )
         if proc.returncode != 0:
             continue

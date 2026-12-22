@@ -132,8 +132,7 @@ def test_a_table_count_that_differs_from_the_rows_fails(tmp_path: Path) -> None:
 
 def test_development_section_is_rejected(tmp_path: Path) -> None:
     extra = GOLDEN.replace(
-        "## License",
-        "## Development & Contributions\n\nSee [CONTRIBUTING.md](CONTRIBUTING.md).\n\n## License",
+        "## License", "## Development & Contributions\n\nSee [CONTRIBUTING.md](CONTRIBUTING.md).\n\n## License"
     )
     assert rules(extra, tmp_path) == ["readme.sections"]
 

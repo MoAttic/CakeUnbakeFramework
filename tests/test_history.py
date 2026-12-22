@@ -47,9 +47,7 @@ def test_extract_history_tracks_gains_and_denominator_drops(tmp_path: Path) -> N
     _git(tmp_path, "commit", "-am", "feat: match 25 functions")
 
     # No-op progress commit should be skipped
-    (tmp_path / "progress.json").write_text(
-        json.dumps(_progress(750, 1000, 75, 100), indent=2), encoding="utf-8"
-    )
+    (tmp_path / "progress.json").write_text(json.dumps(_progress(750, 1000, 75, 100), indent=2), encoding="utf-8")
     _git(tmp_path, "commit", "-am", "chore: reformat progress json")
 
     # Discovery drop (-): overlay adds 50 new functions and 500 code bytes

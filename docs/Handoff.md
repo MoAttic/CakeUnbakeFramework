@@ -65,11 +65,11 @@ The readme guard reads the text and names the rule, as `readme.title` or `readme
 
 - Line 1 MAY be the centered Ko-fi badge. The H1 MUST end in `decompilation`, and the intro line MUST name the same title.
 - The no game content notice MUST follow the intro. A centered restoration card MAY follow it.
-- The H2 sections MUST be Progress, Development & Contributions, License and Dependencies, in that order.
+- The H2 sections MUST be Progress, License and Dependencies, in that order.
 - The file MUST NOT hold any other H2 section such as Status, Setup, Commands or Layout, and MUST NOT hold an H3.
 - Progress MUST hold the progress markers, an `all` row, one row per version, and one single column table per version.
 - Each table MUST hold the SHA256 and the code, data, functions and blobs rows.
-- Development MUST link `CONTRIBUTING.md`, License MUST link the CC0 1.0 `LICENSE`, and Dependencies MUST hold the dependency markers.
+- License MUST link the CC0 1.0 `LICENSE`, and Dependencies MUST hold the dependency markers.
 
 ## Wiki rules
 

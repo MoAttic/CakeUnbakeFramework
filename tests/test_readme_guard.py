@@ -13,7 +13,6 @@ from cakeunbake.guard.readme import KOFI, check
 
 GOLDEN = (Path(__file__).parent / "golden" / "decomp-readme.golden").read_text(encoding="utf-8")
 CARD = GOLDEN[GOLDEN.index('<p align="center">\n  <a href=') : GOLDEN.index("## Progress")]
-CONTRIBUTING = "For detailed instructions please see [CONTRIBUTING.md](CONTRIBUTING.md)."
 
 
 def seed(root: Path, text: str = GOLDEN) -> Path:
@@ -131,8 +130,12 @@ def test_a_table_count_that_differs_from_the_rows_fails(tmp_path: Path) -> None:
     assert any("versions but" in f.message for f in check(seed(tmp_path, cut)))
 
 
-def test_development_without_the_contributing_link_fails(tmp_path: Path) -> None:
-    assert rules(GOLDEN.replace(CONTRIBUTING, "Read the notes."), tmp_path) == ["readme.development"]
+def test_development_section_is_rejected(tmp_path: Path) -> None:
+    extra = GOLDEN.replace(
+        "## License",
+        "## Development & Contributions\n\nSee [CONTRIBUTING.md](CONTRIBUTING.md).\n\n## License",
+    )
+    assert rules(extra, tmp_path) == ["readme.sections"]
 
 
 def test_a_license_that_is_not_cc0_fails(tmp_path: Path) -> None:

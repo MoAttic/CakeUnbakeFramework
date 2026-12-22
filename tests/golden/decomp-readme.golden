@@ -40,12 +40,6 @@ A matching decompilation of *Turok: Rage Wars* for the Nintendo 64.
 | <pre><code>code      [████████████████████]  100.00%  1,133,540 of 1,133,540</code><br><code>data      [████████████████████]  100.00%  234,917 of 234,917</code><br><code>functions [████████████████████]  100.00%  4,355 of 4,355</code><br><code>blobs     [████████████████████]  100.00%  6,998,140 of 6,998,140</code></pre> |
 <!-- /progress -->
 
-## Development & Contributions
-
-Contributions and corrections are welcome. Run `make check` before opening a pull request.
-
-For detailed instructions please see [CONTRIBUTING.md](CONTRIBUTING.md).
-
 ## License
 
 [CC0 1.0](LICENSE)

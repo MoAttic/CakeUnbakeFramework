@@ -515,7 +515,7 @@ def restoration_block(project: Project) -> str:
 
 
 def render_readme(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
-    """The whole decomp README: Ko-fi badge, title, notice, optional restoration block, then the four sections."""
+    """The whole decomp README: Ko-fi badge, title, notice, optional restoration block, then the three sections."""
     title = project.title
     where = f" for the {project.platform}" if project.platform else ""
     deps = "".join(f"- [{name}]({url})\n" for name, url in project.dependencies)
@@ -527,9 +527,6 @@ def render_readme(project: Project, plugin: Plugin, carts: list[dict[str, Any]])
         f"{restoration_block(project)}"
         "## Progress\n\n"
         f"{readme_block(project, plugin, carts)}\n\n"
-        "## Development & Contributions\n\n"
-        "Contributions and corrections are welcome. Run `make check` before opening a pull request.\n\n"
-        "For detailed instructions please see [CONTRIBUTING.md](CONTRIBUTING.md).\n\n"
         "## License\n\n"
         "[CC0 1.0](LICENSE)\n\n"
         "## Dependencies\n\n"

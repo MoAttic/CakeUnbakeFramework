@@ -10,13 +10,12 @@ Rules, each with a finding id:
 - readme.notice: the game content blockquote follows the intro.
 - readme.restoration: the optional restoration card is one centered `<p align="center">` block between the notice and
   `## Progress`. Nothing else sits there.
-- readme.sections: the H2 sections are exactly Progress, Development & Contributions, License and Dependencies, in
-  that order. A Status, Setup, Commands or Layout section is an extra section and a finding.
+- readme.sections: the H2 sections are exactly Progress, License and Dependencies, in that order. A Status, Setup,
+  Commands or Layout section is an extra section and a finding.
 - readme.progress: `## Progress` holds the progress markers. Inside, one `<pre><code>` block opens with the `all` row,
   then one row per version. An overview link or image is optional. Then one single column table per version, each in
   the order of its row, with a header cell that holds its SHA256 and a body cell with the `code`, `data`,
   `functions` and `blobs` rows.
-- readme.development: `## Development & Contributions` links `CONTRIBUTING.md`.
 - readme.license: `## License` links the CC0 1.0 `LICENSE`.
 - readme.dependencies: `## Dependencies` holds the dependency markers and only list items between them.
 - readme.heading: no H3 or deeper heading, so no cheesy subheader.
@@ -40,7 +39,7 @@ KOFI = (
 NOTICE = re.compile(
     r"> \*\*This repository contains no game content\.\*\* You must supply a legally acquired (?:cartridge|disc) dump\."
 )
-SECTIONS = ("Progress", "Development & Contributions", "License", "Dependencies")
+SECTIONS = ("Progress", "License", "Dependencies")
 PROGRESS_START, PROGRESS_END = "<!-- progress -->", "<!-- /progress -->"
 DEPENDENCIES_START, DEPENDENCIES_END = "<!-- dependencies -->", "<!-- /dependencies -->"
 TITLE = re.compile(r"# (?P<title>\S.*) decompilation")
@@ -50,7 +49,6 @@ ROW = re.compile(r"<code>(?P<label>\S+) +" + BAR + r"(?: bytes)?</code>")
 HEAD = re.compile(r"\| (?P<version>\S+) .* SHA256 `(?P<sha>[0-9a-f]{64})` \|")
 OVERVIEW = re.compile(r'(?:<a href="[^"]+">)?<img src="[^"]+\.svg" width="720">(?:</a>)?')
 HEADING = re.compile(r"(#{1,6}) +(.*)")
-LINK_CONTRIBUTING = "[CONTRIBUTING.md](CONTRIBUTING.md)"
 LINK_LICENSE = "[CC0 1.0](LICENSE)"
 UNIT_ROWS = ("code", "data", "functions", "blobs")
 
@@ -204,7 +202,7 @@ def check(root: Path) -> list[Finding]:
             Finding(
                 "readme.sections",
                 README,
-                f"only Progress, Development & Contributions, License and Dependencies in order: {shown}",
+                f"only Progress, License and Dependencies in order: {shown}",
             )
         )
     for section in SECTIONS:
@@ -212,10 +210,6 @@ def check(root: Path) -> list[Finding]:
             out.append(Finding("readme.sections", README, f"the `## {section}` section is missing"))
     if "Progress" in bodies:
         out += _progress_findings(bodies["Progress"], README)
-    if "Development & Contributions" in bodies and LINK_CONTRIBUTING not in "\n".join(
-        bodies["Development & Contributions"]
-    ):
-        out.append(Finding("readme.development", README, f"`## Development & Contributions` links {LINK_CONTRIBUTING}"))
     if "License" in bodies:
         out += _text_findings("readme.license", "License", bodies["License"], [LINK_LICENSE], README)
     if "Dependencies" in bodies:

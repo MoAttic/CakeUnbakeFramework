@@ -26,6 +26,7 @@ from cakeunbake.guard.release import check as release_check
 from cakeunbake.guard.spec import DOCS, check_pages, overview_of, project_sources, standalone_sources, write_pages
 from cakeunbake.host import HostError
 from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
+from cakeunbake.phase1.history import extract_history, format_json, format_markdown
 from cakeunbake.phase1.load import load_program
 from cakeunbake.plugin import PluginError
 from cakeunbake.project import FILE_NAME, Project, ProjectError, Version, find_root, load
@@ -154,6 +155,14 @@ def cmd_check(args: argparse.Namespace) -> int:
     lines, code = umbrella.report(root)
     _say(lines)
     return code
+
+
+def cmd_history(args: argparse.Namespace) -> int:
+    """Print signed progress percentage and denominator deltas from git history of progress.json."""
+    root = Path(args.project).resolve() if args.project else Path.cwd()
+    entries = extract_history(root)
+    print(format_json(entries) if args.json else format_markdown(entries))
+    return 0
 
 
 def cmd_install_hooks(args: argparse.Namespace) -> int:
@@ -297,6 +306,10 @@ def parser() -> argparse.ArgumentParser:
 
     ck = sub.add_parser("check", help="every guardrail that applies, found from the repository traits")
     ck.set_defaults(run=cmd_check)
+
+    hs = sub.add_parser("history", help="signed percentage and total deltas from git history of progress.json")
+    hs.add_argument("--json", action="store_true", help="emit structured JSON instead of Markdown")
+    hs.set_defaults(run=cmd_history)
 
     ih = sub.add_parser("install-hooks", help="install the local pre-push hook that runs check")
     ih.set_defaults(run=cmd_install_hooks)

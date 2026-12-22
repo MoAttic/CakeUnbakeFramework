@@ -6,33 +6,13 @@ Vendor neutral reference documentation for CakeUnbakeFramework. Canonical Markdo
 
 Every game runs across two repositories that overlap naturally: the **Decomp** repository moves from a raw dump to `100%` byte-exact clean C, while the **Port** repository transitions from **Recomp** to an **Exact Native Port** as each gate unlocks.
 
-```mermaid
-flowchart TD
-    subgraph DECOMP["Decomp Repository"]
-        D0["Phase 0: Blobs First\n100% ROM/disc bytes in blobs.tsv\nHash roundtrip + asset banks"]
-        D1["Phase 1: Map\n100% code, data, and functions\nCompiling as fuzzy or exact C"]
-        D2["Phase 2: Recreate\nAuthentic studio C\n0 cheats, 0 placeholders, mirrored docs"]
-        D3["Phase 3: Proof\n100% exact functions, data, and blobs\nByte-exact hash match, 0 cheats"]
-        D0 --> D1
-        D1 --> D2
-        D2 --> D3
-    end
-
-    subgraph PORT["Port Repository"]
-        P0["Dump and Asset Setup\nVerify user dump\nUnpack Phase 0 asset banks"]
-        P1["Recomp Port\nPlayable over hardware shims\nWidescreen, stable FPS, seedable RNG"]
-        P2["Exact Native Cutover\nReplace recomp with exact C\nRemove graphics shims"]
-        P3["Phases 4 to 6: Pure Native Engine\nOS/tick/audio, storage/input\nDelete shim/, keep console saves"]
-        P0 --> P1
-        P1 --> P2
-        P2 --> P3
-    end
-
-    D0 -. "Asset decoders" .-> P0
-    D1 == "Port Gate 1: Unlocks Recomp" ==> P1
-    D2 -. "Clean structs and fixes" .-> P1
-    D3 == "Port Gate 2: Unlocks Exact Native" ==> P2
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="Artifacts/phases-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="Artifacts/phases-light.svg">
+    <img src="Artifacts/phases-light.svg" alt="CakeUnbakeFramework Two-Track Decomp and Port Timeline">
+  </picture>
+</p>
 
 ## Pages
 

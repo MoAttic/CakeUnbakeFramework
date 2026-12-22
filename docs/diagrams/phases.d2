@@ -1,46 +1,268 @@
 direction: down
+style.fill: transparent
 
-docs_track: "Continuous Documentation Track (Starts in Phase 0 -> Phase 4)\nCanonical Markdown + D2 under git docs/ (one way GitHub Wiki mirror)\nP0: binary/toolchain map -> P1: modules/ABI quirks -> P2: structs/contracts\nP3: asset formats + exact hardware quirks -> P4: guides shim removal & overhaul" {
-  shape: page
+classes: {
+  track_box: {
+    style: {
+      fill: transparent
+      stroke: "#8c959f"
+      stroke-width: 1
+      stroke-dash: 5
+      border-radius: 12
+      font-size: 18
+      bold: true
+    }
+  }
+  decomp_card: {
+    style: {
+      fill: "#1f6feb"
+      stroke: "#1158c7"
+      stroke-width: 2
+      font-color: "#ffffff"
+      bold: true
+      border-radius: 8
+    }
+  }
+  port_card: {
+    style: {
+      fill: "#2da44e"
+      stroke: "#1a7f37"
+      stroke-width: 2
+      font-color: "#ffffff"
+      bold: true
+      border-radius: 8
+    }
+  }
+  gate_card: {
+    style: {
+      fill: "#9a6700"
+      stroke: "#7d4e00"
+      stroke-width: 2
+      font-color: "#ffffff"
+      bold: true
+      border-radius: 8
+    }
+  }
+  row_decomp: {
+    style: {
+      fill: transparent
+      stroke: "#1f6feb"
+      stroke-width: 2
+      border-radius: 10
+    }
+  }
+  row_port: {
+    style: {
+      fill: transparent
+      stroke: "#2da44e"
+      stroke-width: 2
+      border-radius: 10
+    }
+  }
+  bullets: {
+    style: {
+      fill: transparent
+      stroke: transparent
+    }
+  }
 }
 
-phase0: "Phase 0: Dig and Evidence\nHeaders, strings, symbols, scheme hints\nStart docs/: binary map & toolchain provenance\n100% blob mapping: contiguous named spans, 0 gaps, hash roundtrip\nAsset and media blobs stay here until Phase 3\nGate: every release binary dug and every blob table whole" {
-  shape: rectangle
+decomp: "Decomp Repository" {
+  class: track_box
+  direction: down
+
+  d0: "" {
+    class: row_decomp
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Phase 0: Blobs First" {
+      class: decomp_card
+      width: 340
+    }
+    body: |md
+      - 100% ROM/disc bytes in `blobs.tsv`
+      - Hash roundtrip verified, 0 gaps
+      - Containers and asset banks decoded
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  d1: "" {
+    class: row_decomp
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Phase 1: Map" {
+      class: decomp_card
+      width: 340
+    }
+    body: |md
+      - 100% functions, code, and loaded data mapped
+      - Every function compiles as fuzzy or exact C
+      - Touched-function lint ratchet active
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  d2: "" {
+    class: row_decomp
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Phase 2: Recreate" {
+      class: decomp_card
+      width: 340
+    }
+    body: |md
+      - Authentic studio C with 0 cheats
+      - 0 placeholders, 0 raw files, 0 `Leftover/`
+      - Canonical headers and mirrored `docs/` wiki
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  d3: "" {
+    class: row_decomp
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Phase 3: Proof" {
+      class: decomp_card
+      width: 340
+    }
+    body: |md
+      - 100% exact functions, data, and blobs
+      - Real linker rebuild matches ROM hash
+      - Zero lint budgets or cheats left
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  d0 -> d1: {style: {stroke: "#1f6feb"; stroke-width: 2}}
+  d1 -> d2: {style: {stroke: "#1f6feb"; stroke-width: 2}}
+  d2 -> d3: {style: {stroke: "#1f6feb"; stroke-width: 2}}
 }
 
-phase1: "Phase 1: Map and 100% Compilable Baseline\nAll units mapped, 0 unmapped bytes\nProgram data units (data, rodata, sdata, bss) tracked beside code units\nGate: 100% functions + 100% code bytes in C (fuzzy or exact)\nRatchet active: zero new smells + zero rejiggle organic headers\nIterate docs/: module boundaries & ABI quirks" {
-  shape: rectangle
+port: "Port Repository" {
+  class: track_box
+  direction: down
+
+  p0: "" {
+    class: row_port
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Dump & Asset Setup" {
+      class: port_card
+      width: 340
+    }
+    body: |md
+      - First-run user dump verification
+      - Unpack Phase 0 decoded asset banks
+      - Installer and portable packaging
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  p1: "" {
+    class: row_port
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Stage A: Recomp Port" {
+      class: port_card
+      width: 340
+    }
+    body: |md
+      - Playable over hardware shims
+      - Hor+ widescreen, stable FPS, seedable RNG
+      - Pulls Phase 2 structs and fixes live
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  p2: "" {
+    class: row_port
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Stage B: Exact Native Cutover" {
+      class: port_card
+      width: 340
+    }
+    body: |md
+      - Replace recomp layer with exact C source
+      - Phase 3 Shim Removal: native graphics & UI
+      - Zero guest display list shims
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  p3: "" {
+    class: row_port
+    grid-columns: 1
+    grid-gap: 6
+
+    title: "Phases 4 to 6: Pure Native Engine" {
+      class: port_card
+      width: 340
+    }
+    body: |md
+      - Phase 4: OS, tick, and audio off console timing
+      - Phase 5: Assets, storage, and input off bus
+      - Phase 6: Delete `shim/`, keep console saves
+    | {
+      class: bullets
+      width: 340
+    }
+  }
+
+  p0 -> p1: {style: {stroke: "#2da44e"; stroke-width: 2}}
+  p1 -> p2: {style: {stroke: "#2da44e"; stroke-width: 2}}
+  p2 -> p3: {style: {stroke: "#2da44e"; stroke-width: 2}}
 }
 
-recomp_gate: "PORT GATE 1: Recomp Unlocked\nStatic Recomp starts ONLY after Phase 1 hits 100% fuzzy or exact\n(Playable native binary + console hardware shim)" {
-  shape: diamond
+decomp.d0 -> port.p0: "Asset decoders" {
+  style: {
+    stroke: "#8c959f"
+    stroke-width: 2
+    stroke-dash: 4
+  }
 }
 
-phase2: "Phase 2: Source Recreation (Original Source Fidelity)\n0 code_800* / data_800* files, 0 func_ / D_ / unk names\n0 spXX / temp_ / arg0 decompiler vars, 0 raw pointer offsets\n0 unit externs, 0 local pad structs, 0 ->pad accesses\nCanonical 1:1 owning headers and single home include/ structs\nIterate docs/: canonical structs & state machines" {
-  shape: rectangle
+decomp.d1 -> port.p1: "Port Gate 1: Unlocks Recomp" {
+  style: {
+    stroke: "#9a6700"
+    stroke-width: 3
+  }
 }
 
-phase3: "Phase 3: 100% Byte Exact Proof and Zero Cheats\n100% exact functions (0 fuzzy, 0 asm stand ins, 0 asm normalizers)\n100% data matched + 100% asset blobs decoded\nReal linker script rebuild matching hash with zero lint budgets\nIterate docs/: asset formats, timing & proven hardware quirks" {
-  shape: rectangle
+decomp.d2 -> port.p1: "Clean structs & fixes" {
+  style: {
+    stroke: "#8c959f"
+    stroke-width: 2
+    stroke-dash: 4
+  }
 }
 
-port_gate: "PORT GATE 2: Exact Native Port Cutover\nReplace fuzzy or recomp code with recreated exact C source" {
-  shape: diamond
+decomp.d3 -> port.p2: "Port Gate 2: Unlocks Exact Native" {
+  style: {
+    stroke: "#9a6700"
+    stroke-width: 3
+  }
 }
-
-phase4: "Phase 4: Shim Removal and Full Modern Overhaul\nLean on Phase 0..3 quirk & format docs to safely remove shim\nWaves: A (UI/Input) -> B (Gfx/No Stutter) -> C (Audio) -> D (VFS/OS/Mem)\nKEEP native console save/memcard format interop permanently\nUnlocks Rollback Netcode, WebAssembly & Sandboxed Modding" {
-  shape: rectangle
-}
-
-phase0 -> phase1: "hints and scheme"
-phase1 -> recomp_gate: "100% functions + 100% code (fuzzy or exact)"
-recomp_gate -> phase2: "decomp continues in parallel with Recomp"
-phase2 -> phase3: "clean source recreation passes zero budget lint"
-phase3 -> port_gate: "100% exact code, data, and blobs"
-port_gate -> phase4: "cut over to exact native source"
-
-phase0 -> docs_track: "P0 start"
-phase1 -> docs_track: "P1 quirks"
-phase2 -> docs_track: "P2 contracts"
-phase3 -> docs_track: "P3 formats"
-docs_track -> phase4: "feeds safe shim removal and overhaul"

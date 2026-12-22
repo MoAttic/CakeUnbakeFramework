@@ -37,7 +37,9 @@ KOFI = (
     'Support%20me%20on%20Ko--fi-f57873?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support me on Ko-fi">'
     "</a></p>"
 )
-NOTICE = "> **This repository contains no game content.** You must supply a legally acquired cartridge dump."
+NOTICE = re.compile(
+    r"> \*\*This repository contains no game content\.\*\* You must supply a legally acquired (?:cartridge|disc) dump\."
+)
 SECTIONS = ("Progress", "Development & Contributions", "License", "Dependencies")
 PROGRESS_START, PROGRESS_END = "<!-- progress -->", "<!-- /progress -->"
 DEPENDENCIES_START, DEPENDENCIES_END = "<!-- dependencies -->", "<!-- /dependencies -->"
@@ -46,7 +48,7 @@ INTRO = re.compile(r"A matching decompilation of \*(?P<title>.+)\*(?: for the .+
 BAR = r"\[[█▒░]{20}\]  +\d{1,3}\.\d\d%(?: \(~\d{1,3}\.\d\d%\))?  [\d,]+ of [\d,]+"
 ROW = re.compile(r"<code>(?P<label>\S+) +" + BAR + r"(?: bytes)?</code>")
 HEAD = re.compile(r"\| (?P<version>\S+) .* SHA256 `(?P<sha>[0-9a-f]{64})` \|")
-OVERVIEW = re.compile(r'(?:<a href="[^"]+">)?<img src="[^"]+overview-[^"]+\.svg" width="720">(?:</a>)?')
+OVERVIEW = re.compile(r'(?:<a href="[^"]+">)?<img src="[^"]+\.svg" width="720">(?:</a>)?')
 HEADING = re.compile(r"(#{1,6}) +(.*)")
 LINK_CONTRIBUTING = "[CONTRIBUTING.md](CONTRIBUTING.md)"
 LINK_LICENSE = "[CC0 1.0](LICENSE)"
@@ -101,7 +103,7 @@ def _head_findings(head: list[str], path: str) -> list[Finding]:
         )
     elif intro.group("title") != title.group("title"):
         out.append(Finding("readme.intro", path, "the intro names a different title than the H1 heading"))
-    if lines[3:5] != ["", NOTICE]:
+    if len(lines) < 5 or lines[3] != "" or not NOTICE.fullmatch(lines[4]):
         out.append(Finding("readme.notice", path, "the exact no game content blockquote follows the intro"))
         return out
     rest = lines[5:]

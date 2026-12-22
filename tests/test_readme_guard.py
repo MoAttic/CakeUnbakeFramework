@@ -176,3 +176,8 @@ def test_the_check_command_names_readme_skipped_on_a_plain_tree(
 
 def test_the_badge_constant_is_the_one_line_the_generator_writes() -> None:
     assert GOLDEN.startswith(readme.KOFI + "\n\n# ")
+
+
+def test_disc_dump_notice_and_pascal_overview_svg_pass(tmp_path: Path) -> None:
+    disc = GOLDEN.replace("cartridge dump.", "disc dump.").replace("overview-us.svg", "Overview.svg")
+    assert check(seed(tmp_path, disc)) == []

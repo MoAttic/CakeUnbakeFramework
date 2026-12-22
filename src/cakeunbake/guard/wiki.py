@@ -42,8 +42,10 @@ from cakeunbake.guard.hygiene import tracked_files
 from cakeunbake.guard.source import language
 from cakeunbake.guard.spec import (
     ARTIFACTS,
+    BEGIN,
     BLOBS_PAGE,
     CODE_DOC_ROOTS,
+    END,
     FINDINGS,
     GENERATED,
     HEADER_PAGE,
@@ -118,6 +120,12 @@ INLINE_CODE = re.compile(r"`[^`\n]*`")
 IMAGE_BANG = re.compile(r"!(?=\[)")
 LINK_TARGET = re.compile(r"\]\([^)\n]*\)")
 COMMENT = re.compile(r"<!--.*?-->", re.S)
+GENERATED_BLOCK = re.compile(re.escape(BEGIN) + r".*?" + re.escape(END), re.S)
+
+
+def _strip_generated_blocks(text: str) -> str:
+    """Replace generated module index blocks with blank lines while preserving line numbers."""
+    return GENERATED_BLOCK.sub(lambda m: "\n" * m.group(0).count("\n"), text)
 
 
 def pages(root: Path, files: list[Path]) -> list[Path]:
@@ -131,7 +139,7 @@ def blocks(text: str, keep_code: bool = False) -> list[tuple[int, str]]:
     Fenced code, headings, comments and link targets are dropped, and so is inline code unless `keep_code` is set,
     which keeps its text without the backticks. Line numbers stay true.
     """
-    text = COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    text = COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), _strip_generated_blocks(text))
     out: list[tuple[int, str]] = []
     current: list[str] = []
     start = 0
@@ -164,7 +172,7 @@ def blocks(text: str, keep_code: bool = False) -> list[tuple[int, str]]:
 
 def prose_lines(text: str) -> list[str]:
     """Every line of a page with fenced code, comments, inline code and link targets blanked. Line numbers stay true."""
-    text = COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    text = COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), _strip_generated_blocks(text))
     out: list[str] = []
     fenced = False
     for raw in text.splitlines():

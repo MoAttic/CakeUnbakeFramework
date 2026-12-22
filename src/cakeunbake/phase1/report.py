@@ -556,11 +556,11 @@ def update_readme(path: Path, block: str) -> bool:
 
 def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) -> list[str]:
     carts = [m.cart for m in measured]
-    progress = {"schema": 2, "project": project.name, "plugin": plugin.name, "carts": carts}
+    art_rel = art_dir(project)
+    progress = {"schema": 2, "docs": art_rel, "project": project.name, "plugin": plugin.name, "carts": carts}
     (project.root / "progress.json").write_text(json.dumps(progress, sort_keys=True, indent=1) + "\n", encoding="utf-8")
-    docs = project.root / project.docs_dir
-    docs.mkdir(exist_ok=True)
-    art = project.root / art_dir(project)
+    art = project.root / art_rel
+    art.mkdir(parents=True, exist_ok=True)
     lines = []
     for m in measured:
         version = m.cart["version"]
@@ -574,8 +574,8 @@ def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) ->
             "blobs": [],
             "spans": {"data": [list(s) for s in m.data_spans], "platform": [[0, head]] if head else []},
         }
-        (docs / f"map-{version}.json").write_text(json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")
-        (docs / f"report-{version}.json").write_text(json.dumps(objdiff_report(m), indent=2) + "\n", encoding="utf-8")
+        (art / f"map-{version}.json").write_text(json.dumps(doc, sort_keys=True) + "\n", encoding="utf-8")
+        (art / f"report-{version}.json").write_text(json.dumps(objdiff_report(m), indent=2) + "\n", encoding="utf-8")
         (art / f"overview-{version}.svg").write_text(svg(size, m.spans), encoding="utf-8")
         states = ", ".join(f"{state} {n}" for state, n in _states(m.cart["functions"]))
         lines.append(

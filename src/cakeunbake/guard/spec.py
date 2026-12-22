@@ -599,10 +599,20 @@ def generate(pages: list[Page], out: Path, overview: Overview | None = None) -> 
     for i, page in enumerate(pages):
         files[out / page.relpath] = source_page(pages, i)
     if overview:
-        files[out / ARTIFACTS / overview.file] = overview_svg(pages, overview)
+        ov_path = out / ARTIFACTS / overview.file
+        keep_existing = (
+            ov_path.is_file() and GENERATED not in ov_path.read_text(encoding="utf-8", errors="replace")[:200]
+        )
+        if not keep_existing:
+            files[ov_path] = overview_svg(pages, overview)
     files.update(finding_texts(pages, out))
     found = [p.stem for p in finding_paths(out)]
-    blocks = ((HOME, home_block(pages, overview, found), "# Home"), (SIDEBAR, sidebar_block(pages, found), ""))
+    home_current = (out / HOME).read_text(encoding="utf-8") if (out / HOME).is_file() else None
+    home_prefix = (
+        home_current[: home_current.find(BEGIN)] if home_current and BEGIN in home_current else (home_current or "")
+    )
+    home_ov = None if (overview and overview.file in home_prefix) else overview
+    blocks = ((HOME, home_block(pages, home_ov, found), "# Home"), (SIDEBAR, sidebar_block(pages, found), ""))
     for name, block, title in blocks:
         path = out / name
         current = path.read_text(encoding="utf-8") if path.is_file() else None

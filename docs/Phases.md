@@ -42,11 +42,13 @@ Every port reaches all of these before Phase 3 shim removal. Phases 0 through 3 
 - Zero decompiler temporaries (`spXX`, `temp_*`, `var_*`, `arg0`, `phi_*`) via `style.decompiler-temp`.
 - Zero raw pointer offset casts (`*(T*)((u8*)p + 0x...)`) via `cheat.pointer-offset`.
 - Zero unit `extern` declarations, zero inline padded struct stubs in `.c` files, zero `->pad` or `.pad` accesses, and canonical 1 to 1 owning headers. See [Organic Headers](OrganicHeaders).
+- Zero View structs and View type references via `structure.view-struct`, zero header pad structs via `structure.header-pad-struct`, and zero generic placeholder fields (`value0`, `field_0x10`) via `naming.placeholder-field`. These three take a budget so a legacy tree ratchets them down. See [Guardrails](Guardrails).
 - **Docs (iterated):** Document canonical structs, state machines, and subsystem contracts as headers crystallize organically.
 - Exit gate: zero pending recipe steps and zero lint findings with zero budget exemptions.
 
 ## Phase 3: 100% Byte Exact Proof and Zero Cheats
 
+- Exact means byte exact and clean: a byte exact function whose body or named repo struct is dirty counts fuzzy in the report, with no extra progress bar.
 - Achieve 100% byte exact functions (zero fuzzy, zero `INCLUDE_ASM`, zero `NON_MATCHING`, zero `FAKEMATCH`, zero per function assembly normalizers).
 - Achieve 100% matched initialized data and 100% decoded asset blobs.
 - Prove every version rebuilds byte for byte through a real linker script to its hash of record.

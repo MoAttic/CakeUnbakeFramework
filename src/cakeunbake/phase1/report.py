@@ -2,8 +2,11 @@
 progress block.
 
 Every figure is read from what the build measured (`build/<v>/functions.tsv`, `data-exact.json`, `verify.json`)
-and from the map. A function counts exact, fuzzy or unmatched as the build judged it. Code bytes follow their
-functions. Data bytes count exact only where a placed object's data section equals the original.
+and from the map. A function counts exact, fuzzy or unmatched as the build judged it, except that a function the
+build calls exact counts fuzzy while its body or a repo struct it names is not clean source (a cheat, a machine
+name, a decompiler temporary, a View struct, a header pad struct or a placeholder field). It keeps its score, so a
+byte exact dirty function reads about 100 percent fuzzy. Code bytes follow their functions.
+Data bytes count exact only where a placed object's data section equals the original.
 
 progress.json is schema 2: one cart per version with the `code`, `data` and `functions` it holds (`matched` is
 exact and fuzzy together), the `blobs` no code or data region covers, and the parsed `header` block the plugin
@@ -21,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from cakeunbake.guard.cheats import clean_taints
 from cakeunbake.guard.readme import KOFI
 from cakeunbake.guard.source import definitions, strip
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units
@@ -127,9 +131,16 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
     count = dict.fromkeys(STATES, 0)
     exact_spans = []
     fuzzy_spans = []
+    dirty: dict[str, dict[str, list[str]]] = {}
     for r in rows:
         address, size, state = int(r["address"], 16), int(r["size"]), r["state"]
         score = float(r["score"])
+        if state == "exact" and r["source"]:
+            if r["source"] not in dirty:
+                dirty[r["source"]] = clean_taints(project.root, r["source"], project.include)
+            if r["name"] in dirty[r["source"]]:
+                # Byte exact is not enough: dirty source counts fuzzy and keeps its score.
+                state = "fuzzy"
         offset = program.offset_of(address)
         at = offset if offset is not None else 0
         source = r["source"]

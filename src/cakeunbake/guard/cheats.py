@@ -9,7 +9,9 @@ exact only through a cheat counts fuzzy.
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 
 from cakeunbake.guard.source import definitions, line_of, strip
 
@@ -146,12 +148,16 @@ def _line(text: str, offset: int) -> str:
 
 
 def taints(text: str) -> dict[str, list[str]]:
-    """The functions of a C file that a cheat touches, with the rules that touch each one.
+    """The functions of a C file that a cheat touches, with the rules that touch each one."""
+    return _assign(text, c_hits(text))
+
+
+def _assign(text: str, hits: list[Hit]) -> dict[str, list[str]]:
+    """Each function of a C file that one of the hits lands in, with the rules of those hits.
 
     A hit inside a function body taints that function. A hit in the lines just above a definition (comments and
     blank lines only between) taints that definition too.
     """
-    hits = c_hits(text)
     if not hits:
         return {}
     code = strip(text)
@@ -248,3 +254,179 @@ def type_names(text: str) -> list[tuple[str, int]]:
         if tail:
             seen.setdefault(tail.group(1), line_of(code, tail.start(1)))
     return sorted(seen.items(), key=lambda kv: kv[1])
+
+
+@dataclass(frozen=True)
+class StructDef:
+    """A struct or union with a body: its names (tag and typedef alias) and its span in the stripped code."""
+
+    names: tuple[str, ...]
+    start: int
+    end: int
+
+
+def _matching_brace(code: str, open_at: int) -> int:
+    depth = 0
+    for i in range(open_at, len(code)):
+        depth += (code[i] == "{") - (code[i] == "}")
+        if depth == 0:
+            return i
+    return len(code)
+
+
+def struct_defs(code: str) -> list[StructDef]:
+    """Every struct and union with a body in stripped code, nested ones included, with its tag and alias."""
+    out: list[StructDef] = []
+    for match in _STRUCT_OPEN.finditer(code):
+        close = _matching_brace(code, match.end() - 1)
+        names: list[str] = []
+        tag = re.match(r"(?:struct|union)\s+(\w+)", match.group(0))
+        if tag:
+            names.append(tag.group(1))
+        before = code[: match.start()]
+        stmt = before[max(before.rfind(";"), before.rfind("}"), before.rfind("{")) + 1 :]
+        end = close
+        if re.search(r"\btypedef\b", stmt):
+            alias = re.match(r"\}\s*(\w+)\s*;", code[close:])
+            if alias:
+                names.append(alias.group(1))
+                end = close + alias.end()
+        out.append(StructDef(tuple(names), match.start(), end))
+    return out
+
+
+_PAD_ARRAY = re.compile(r"\b(?:pad|gap|unk|padding)\w*\s*\[", re.I)
+_SIZEOF_PAD = re.compile(r"\[[^\]\n]*(?:-\s*sizeof\b|\bsizeof\s*\([^)\n]*\)\s*[-+])[^\]\n]*\]")
+
+
+def header_pad_hits(text: str) -> list[Hit]:
+    """`structure.header-pad-struct`: a `pad`, `gap`, `unk` or `padding` array, or a `sizeof` arithmetic array size,
+    inside a struct or union. A header struct names the fields it holds, so a gap is a field not found yet."""
+    code = strip(text)
+    seen: dict[int, Hit] = {}
+    for d in struct_defs(code):
+        for pattern in (_PAD_ARRAY, _SIZEOF_PAD):
+            for m in pattern.finditer(code, d.start, d.end):
+                seen.setdefault(
+                    m.start(), Hit("structure.header-pad-struct", line_of(code, m.start()), _line(code, m.start()))
+                )
+    return [seen[k] for k in sorted(seen)]
+
+
+_VIEW_NAME = re.compile(r"\w*View")
+_VIEW_WRAP = re.compile(
+    r"\b(?:u8|s8|char|void|uint8_t|int8_t|uintptr_t|intptr_t|unsigned\s+char)\s*\*"
+    r"|\b\w*(?:offset|base|bytes|raw)\w*\b",
+    re.I,
+)
+VIEW_REF = re.compile(r"\b[A-Z]\w*View\b")
+
+
+def view_struct_hits(text: str, header: bool) -> list[Hit]:
+    """`structure.view-struct`: in a header, a struct or typedef named `...View` that wraps offsets. In a C file,
+    every reference to a View type. A view stands in for the real struct, which belongs in the header."""
+    code = strip(text)
+    if header:
+        return [
+            Hit("structure.view-struct", line_of(code, d.start), _line(code, d.start))
+            for d in struct_defs(code)
+            if any(_VIEW_NAME.fullmatch(n) for n in d.names) and _VIEW_WRAP.search(code, d.start, d.end)
+        ]
+    return [Hit("structure.view-struct", line_of(code, m.start()), m.group(0)) for m in VIEW_REF.finditer(code)]
+
+
+PLACEHOLDER_FIELD = re.compile(r"\b(?:value|field|unk|member)_?(?:0x[0-9A-Fa-f]+|\d+)\b")
+_SCALAR = r"(?:u8|s8|u16|s16|u32|s32|u64|s64|f32|f64|float|double|int|short|long|char|unsigned(?:\s+\w+)?|u?int\d+_t)"
+MEMCPY_PUN = re.compile(r"\b__builtin_memcpy\s*\([^;]*?\bsizeof\s*\(\s*(?:const\s+)?" + _SCALAR + r"\s*\)")
+
+
+def placeholder_field_hits(text: str) -> list[Hit]:
+    """`naming.placeholder-field`: a generic numbered field (`value0`, `field_0x10`, `unk4`) and a raw scalar
+    `__builtin_memcpy` type pun."""
+    code = strip(text)
+    hits = [
+        Hit("naming.placeholder-field", line_of(code, m.start()), m.group(0)) for m in PLACEHOLDER_FIELD.finditer(code)
+    ]
+    hits += [
+        Hit("naming.placeholder-field", line_of(code, m.start()), "__builtin_memcpy") for m in MEMCPY_PUN.finditer(code)
+    ]
+    return sorted(hits, key=lambda h: (h.line, h.text))
+
+
+_INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', re.M)
+
+
+def _tainted_structs(text: str) -> dict[str, list[str]]:
+    """The struct and typedef names of a header with the rules of the hits inside each struct."""
+    code = strip(text)
+    hits = [*header_pad_hits(text), *view_struct_hits(text, True), *placeholder_field_hits(text), *machine_hits(text)]
+    out: dict[str, list[str]] = {}
+    for d in struct_defs(code):
+        first, last = line_of(code, d.start), line_of(code, d.end)
+        rules = sorted({h.rule for h in hits if first <= h.line <= last})
+        if rules:
+            for name in d.names:
+                out[name] = sorted({*out.get(name, []), *rules})
+    return out
+
+
+def _referenced_headers(root: Path, source: Path, include_dirs: Sequence[Path]) -> list[Path]:
+    """The headers a C file includes by quoted path, followed through their own includes."""
+    found: list[Path] = []
+    pending = [source]
+    while pending:
+        current = pending.pop()
+        text = current.read_text(encoding="utf-8", errors="replace")
+        for m in _INCLUDE.finditer(text):
+            for base in (current.parent, *include_dirs, root):
+                candidate = base / m.group(1)
+                if candidate.is_file():
+                    if candidate not in found:
+                        found.append(candidate)
+                        pending.append(candidate)
+                    break
+    return found
+
+
+def clean_taints(
+    project_root: Path, source_path: str, include_dirs: Sequence[Path] | None = None
+) -> dict[str, list[str]]:
+    """The functions of a C file that are not clean source, with the rules that dirty each one.
+
+    A function is dirty when its body holds a cheat, a decompiler temporary, a machine name, a pad access, a local
+    pad struct, a View type reference or a placeholder field, or when it names a repo struct that is itself dirty:
+    a View struct, a struct with a pad array or a struct with a placeholder field. A build that matches the bytes of
+    a dirty function counts it fuzzy.
+    """
+    path = project_root / source_path
+    if not source_path or not path.is_file():
+        return {}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    roots = list(include_dirs) if include_dirs is not None else [project_root / "include"]
+    out = _assign(
+        text,
+        [
+            *c_hits(text),
+            *machine_hits(text),
+            *temp_hits(text),
+            *pad_access_hits(text),
+            *pad_struct_hits(text),
+            *view_struct_hits(text, False),
+            *placeholder_field_hits(text),
+        ],
+    )
+    dirty: dict[str, list[str]] = {}
+    for header in _referenced_headers(project_root, path, roots):
+        for name, rules in _tainted_structs(header.read_text(encoding="utf-8", errors="replace")).items():
+            dirty.setdefault(name, rules)
+    if dirty:
+        code = strip(text)
+        for d in definitions(code):
+            if not d.body:
+                continue
+            body = code[d.start : d.end]
+            for name, rules in dirty.items():
+                if re.search(rf"\b{re.escape(name)}\b", body):
+                    found = out.setdefault(d.name, [])
+                    found += [r for r in rules if r not in found]
+    return out

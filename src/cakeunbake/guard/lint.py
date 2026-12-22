@@ -25,6 +25,11 @@ Rules, by family:
   `/** ... */` docblock holding a summary, an `@param` per named parameter and an `@return` for a value, and
   `style.pad-access` for any `.pad`, `->pad`, `.gap` or `->gap` field
   use, so a header splits a pad into real fields without breaking a caller.
+- clean: `structure.view-struct` for a struct or typedef named `...View` that wraps offsets and for a View type in a
+  C function, `structure.header-pad-struct` for a `pad`, `gap`, `unk` or `padding` array or `sizeof` arithmetic
+  size in a header struct, and `naming.placeholder-field` for `value0`, `field_0x10`, `unk4` style fields and raw
+  scalar `__builtin_memcpy` type puns. These three take a budget, so a legacy tree ratchets them down. The build
+  reads the same detectors: a function that builds exact but is dirty counts fuzzy.
 
 Units under `lib/` hold SDK code and keep their own names, so the case rules leave them alone.
 The ratchet in `guard/ratchet.py` reads the same per-file scan, so a touched function is judged by these rules.
@@ -44,13 +49,16 @@ from cakeunbake.guard.cheats import (
     INCLUDE_ASM,
     asm_hits,
     c_hits,
+    header_pad_hits,
     machine_hits,
     pad_access_hits,
     pad_struct_hits,
+    placeholder_field_hits,
     raw_file_name,
     stub_reason,
     temp_hits,
     type_names,
+    view_struct_hits,
 )
 from cakeunbake.guard.source import Definition, definitions, language, line_of, strip
 from cakeunbake.language import header_suffixes, is_header
@@ -83,12 +91,15 @@ CHEATS = (
     "raw-word",
     "incbin",
 )
-UNWAIVABLE_PREFIXES = ("cheat.", "structure.", "style.machine-name")
-"""A rule that starts with one of these takes no budget above zero: a cheat is never waived."""
+UNWAIVABLE_PREFIXES = ("cheat.", "structure.stub-file", "style.machine-name")
+"""A rule that starts with one of these takes no budget above zero: a cheat is never waived. The view struct, header
+pad struct and placeholder field rules take a budget, so a legacy tree ratchets them down."""
 RULES = frozenset(
     {
         *(f"cheat.{c}" for c in CHEATS),
+        "structure.header-pad-struct",
         "structure.stub-file",
+        "structure.view-struct",
         "style.machine-name",
         "header.duplicate",
         "header.duplicate-type",
@@ -97,6 +108,7 @@ RULES = frozenset(
         "header.unit-extern",
         "naming.file",
         "naming.function",
+        "naming.placeholder-field",
         "naming.raw-file",
         "naming.reserved",
         "naming.type",
@@ -245,8 +257,21 @@ def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bo
         Finding(rel, h.line, h.rule, f"the pad field {h.text} is never named, split the pad in the header instead")
         for h in pad_access_hits(text)
     ]
+    if not library:
+        scan.findings += [
+            Finding(rel, h.line, h.rule, f"{h.text} is a generic placeholder, name what the field holds")
+            for h in placeholder_field_hits(text)
+        ]
+        scan.findings += [
+            Finding(rel, h.line, h.rule, f"{h.text}: use the real struct from its header, not a view of offsets")
+            for h in view_struct_hits(text, scan.is_header)
+        ]
     if scan.is_header and not library:
         scan.types = type_names(text)
+        scan.findings += [
+            Finding(rel, h.line, h.rule, f"a pad array stands in for fields not found yet: {h.text}")
+            for h in header_pad_hits(text)
+        ]
     scan.findings += [
         Finding(rel, h.line, h.rule, f"{h.text} is a decompiler temporary, name what it holds") for h in temp_hits(text)
     ]

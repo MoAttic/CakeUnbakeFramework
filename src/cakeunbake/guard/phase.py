@@ -10,8 +10,8 @@
   data bytes of the loaded regions all covered. This phase unlocks Recomp, and the gate refuses partial code.
 - Phase 2 recreate: the source is recreated. No recipe step is pending. There is no raw address filename, no
   placeholder name, no decompiler temporary, no raw pointer offset, no local pad struct stub, no unit extern, no
-  pad field access, no unit without its owning header include, no duplicate type across headers and no lint
-  error or budgeted finding of any rule.
+  pad field access, no unit without its owning header include, no duplicate type across headers, no View struct,
+  no header pad struct, no placeholder field and no lint error or budgeted finding of any rule.
 - Phase 3 proof: one hundred percent of the functions are exact, every version rebuilds to its hash of record and
   no cheat is left, budgeted or not. This phase unlocks the Exact Native Port.
 - Phase 4 port: cutover readiness. It reports Recomp unlocked against Exact Native Port unlocked, and is done
@@ -66,6 +66,9 @@ RECREATE_RULES = (
     ("byte index casts", "cheat.byte-index"),
     ("hex address casts", "cheat.hex-address"),
     ("void arithmetic casts", "cheat.void-arithmetic"),
+    ("view structs", "structure.view-struct"),
+    ("header pad structs", "structure.header-pad-struct"),
+    ("placeholder fields", "naming.placeholder-field"),
 )
 ROOT_SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".s", ".S", ".asm", ".inc"})
 PHASE_FOLDER = re.compile(r"^(?:phase|stage|step)[-_ ]?\d", re.I)

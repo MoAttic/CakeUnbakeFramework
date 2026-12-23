@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 FILE_NAME = "cakeunbake.toml"
-VERSION_KEYS = ("name", "dump", "hash", "program", "segment")
+VERSION_KEYS = ("name", "dump", "hash", "program", "segment", "image")
 
 
 class ProjectError(ValueError):
@@ -38,6 +38,7 @@ class Version:
     program: str = ""
     segments: tuple[Segment, ...] = ()
     facts: tuple[tuple[str, str], ...] = ()
+    image: str = ""
 
     def fact(self, key: str) -> str:
         """A text fact of the version from its `[[version]]` table, such as its country or release."""
@@ -95,6 +96,16 @@ class Project:
     restoration_image: str = ""
     restoration_alt: str = ""
     dependencies: tuple[tuple[str, str], ...] = ()
+    elf: str = ""
+    link_map: str = ""
+    skip_objects: tuple[str, ...] = ()
+
+    def linked(self, version: str) -> tuple[Path, Path] | None:
+        """The linked ELF and link map of a version, or None when the report reads the tracked tables instead."""
+        if not self.elf:
+            return None
+        elf = self.root / self.elf.replace("{version}", version)
+        return elf, self.root / self.link_map.replace("{version}", version)
 
     def version(self, name: str | None) -> list[Version]:
         if not name:
@@ -150,6 +161,7 @@ def load(root: Path) -> Project:
     head = data.get("project", {})
     if "plugin" not in head:
         raise ProjectError(f"{FILE_NAME}: project.plugin is required")
+    shared_image = str(data.get("build", {}).get("image", ""))
     versions: list[Version] = []
     for i, raw in enumerate(data.get("version", [])):
         where = f"version[{i}]"
@@ -172,6 +184,7 @@ def load(root: Path) -> Project:
                 hash=str(raw.get("hash", "")).lower(),
                 program=str(raw.get("program", "")),
                 segments=segments,
+                image=str(raw.get("image", shared_image)),
                 facts=tuple(
                     (str(k), str(v)) for k, v in raw.items() if k not in VERSION_KEYS and isinstance(v, str | int)
                 ),
@@ -188,6 +201,8 @@ def load(root: Path) -> Project:
     host = data.get("host", {})
     env_runner = os.environ.get("CAKEUNBAKE_RUNNER", "")
     report = data.get("report", {})
+    if bool(report.get("elf")) != bool(report.get("map")):
+        raise ProjectError(f"{FILE_NAME}: report.elf and report.map are set together or not at all")
     return Project(
         root=root,
         name=str(head.get("name", root.name)),
@@ -221,4 +236,7 @@ def load(root: Path) -> Project:
         restoration_image=str(report.get("restoration_image", "")),
         restoration_alt=str(report.get("restoration_alt", "")),
         dependencies=tuple((str(d[0]), str(d[1])) for d in report.get("dependencies", [])),
+        elf=str(report.get("elf", "")),
+        link_map=str(report.get("map", "")),
+        skip_objects=_strings(report.get("skip_objects"), "report.skip_objects"),
     )

@@ -28,6 +28,7 @@ Every game runs across two repositories that overlap naturally: the **Decomp** r
 - [Native UI and GFX](NativeUiGfx): Phase 3 and 4 rule that drawing quirks need not be preserved, tests give refactor confidence, and menus and graphics are drawn with the clean CakeUnbakeFramework drawing pattern.
 - [Standalone Decomp](StandaloneDecomp): A decomp repository builds with only its compiler toolchain and has zero hard dependency on CakeUnbakeFramework, which only produces it, checks it and generates specs.
 - [README Generator](ReadmeGenerator): The golden decomp README format, its optional restoration block and its `[report]` keys.
+- [N64 Build Passes](N64Build): The `cakeunbake n64` subcommands, the linked ELF and link map report keys, the image name key and `blobs-decoded`.
 - [Javadoc Style](JavadocStyle): Rule `style.javadoc` for the CakeUnbakeFramework C docblock standard with `@param`, `@return` and `@note`, its budget, the strict touched function ratchet, and `cakeunbake spec` wiki page generation.
 - [Vertical Phases Diagram](diagrams/phases.d2): Clean D2 source showing Phases 0 through 4 and both Port Gates.
 - [Phase 4 Waves Diagram](diagrams/phase4-waves.d2): Clean D2 source showing Pre-Wave through Wave D shim removal and permanent preservation invariants.

@@ -18,8 +18,11 @@ concurrency:
 jobs:
   mirror:
     if: github.server_url == 'https://github.com'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container: debian:bookworm
     steps:
+      - name: Install git
+        run: apt-get update && apt-get install -y --no-install-recommends git ca-certificates
       - uses: actions/checkout@v4
 
       - name: Mirror docs one way to GitHub Wiki

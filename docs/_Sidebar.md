@@ -11,4 +11,5 @@
 - [Native UI and GFX](NativeUiGfx)
 - [Standalone Decomp](StandaloneDecomp)
 - [README Generator](ReadmeGenerator)
+- [N64 Build Passes](N64Build)
 - [Javadoc Style](JavadocStyle)

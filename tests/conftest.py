@@ -87,6 +87,7 @@ def n64_tree(tmp_path: Path) -> Tree:
         "[[version]]",
         'name = "us"',
         'dump = "roms/us.z64"',
+        'image = "us.z64"',
         f'hash = "{digest}"',
         "[[version.segment]]",
         'name = "main"',

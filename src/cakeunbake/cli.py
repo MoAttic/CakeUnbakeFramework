@@ -26,9 +26,12 @@ from cakeunbake.guard.release import check as release_check
 from cakeunbake.guard.spec import DOCS, check_pages, overview_of, project_sources, standalone_sources, write_pages
 from cakeunbake.host import HostError
 from cakeunbake.phase1.coverage import blob_coverage, derive_blobs, read_blobs, roundtrip, write_blobs
+from cakeunbake.phase1.decoded import write_decoded
 from cakeunbake.phase1.history import extract_history, format_json, format_markdown
+from cakeunbake.phase1.linked import read_linked, write_linked
 from cakeunbake.phase1.load import load_program
 from cakeunbake.plugin import PluginError
+from cakeunbake.plugins.n64 import cli as n64_cli
 from cakeunbake.project import FILE_NAME, Project, ProjectError, Version, find_root, load
 from cakeunbake.recipe.run import apply_all, renameproof, status_lines
 from cakeunbake.recipe.steps import DEFAULT_RECIPE, RecipeError, Step, append
@@ -216,6 +219,27 @@ def cmd_blobs(args: argparse.Namespace) -> int:
     return status
 
 
+def cmd_linked(args: argparse.Namespace) -> int:
+    """Phase 1: write the tracked map and the build tables from the linked ELF and link map of each version."""
+    project = _project(args)
+    plugin = plugins.load(project.plugin)
+    for version in project.version(args.version):
+        if project.linked(version.name) is None:
+            raise ProjectError("the project names no linked ELF: set [report] elf and map in cakeunbake.toml")
+        found = read_linked(project, plugin, version, load_program(plugin, version))
+        _say(write_linked(project, version, found))
+    return 0
+
+
+def cmd_blobs_decoded(args: argparse.Namespace) -> int:
+    """Phase 1: write build/<v>/blobs-decoded.json from a table of decoded blob rows."""
+    project = _project(args)
+    plugin = plugins.load(project.plugin)
+    for version in project.version(args.version):
+        _say([write_decoded(project, plugin, version, project.root / args.table)])
+    return 0
+
+
 def cmd_phase(args: argparse.Namespace) -> int:
     project = _project(args)
     recipes = sorted((project.root / "recipes").glob("*.toml")) if (project.root / "recipes").is_dir() else []
@@ -324,6 +348,17 @@ def parser() -> argparse.ArgumentParser:
     bl.add_argument("--version", dest="version", help="one version of the project")
     bl.add_argument("--write", action="store_true", help="write versions/<v>/blobs.tsv from the regions of the dump")
     bl.set_defaults(run=cmd_blobs)
+
+    ln = sub.add_parser("linked", help="phase 1: write units, symbols, functions and exact data from the linked ELF")
+    ln.add_argument("--version", dest="version", help="one version of the project")
+    ln.set_defaults(run=cmd_linked)
+
+    bd = sub.add_parser("blobs-decoded", help="phase 1: write the decoded blob spans of a version from a table")
+    bd.add_argument("table", help="the TOML table of decoded blob rows, relative to the project")
+    bd.add_argument("--version", dest="version", help="one version of the project")
+    bd.set_defaults(run=cmd_blobs_decoded)
+
+    n64_cli.register(sub)
 
     ph = sub.add_parser("phase", help="phase 4: where the tree stands in every phase, and the port gates")
     ph.add_argument("--require", type=int, help="fail unless every phase up to this one is done")

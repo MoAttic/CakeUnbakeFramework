@@ -17,6 +17,7 @@ These keys sit in the `[report]` table of `cakeunbake.toml`.
 - `platform`, `docs_dir`, `map_version`, `map_link` and `map_repo` shape the intro and the overview image.
 - `restoration_link`, `restoration_image` and `restoration_alt` turn on the restoration block.
 - `dependencies` is a list of `[name, url]` pairs.
+- `elf`, `map` and `skip_objects` make the report read the linked ELF and link map directly, see [N64 Build Passes](N64Build).
 
 The overview image sits in `<docs_dir>/Artifacts` when that folder exists, and in `<docs_dir>` otherwise.
 

@@ -11,6 +11,7 @@ permissions:
 jobs:
   commits:
     runs-on: ubuntu-24.04
+    container: python:3.12-bookworm
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
@@ -49,13 +50,11 @@ jobs:
             fi
           done < <(git rev-list --no-merges "${range[@]}")
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    container: python:3.12-bookworm
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
       - name: Tests
         run: bin/test
       - name: Lint

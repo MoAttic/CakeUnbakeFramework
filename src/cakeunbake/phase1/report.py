@@ -11,10 +11,12 @@ Data bytes count exact only where a placed object's data section equals the orig
 progress.json is schema 2: one cart per version with the `code`, `data` and `functions` it holds (`matched` is
 exact and fuzzy together), the `blobs` no code or data region covers, and the parsed `header` block the plugin
 reads. docs/map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data
-and header spans by file offset. A tree with its own build writes `functions.tsv` and `data-exact.json` in these
-columns, and the report reads them the same way. An optional `build/<v>/blobs-decoded.json` lists decoded blob spans
-as `[start, end]` pairs or `{start, end, name, kind}` objects by file offset. They are cut to the bytes no header,
-code or data covers, count exact, and fill the map `blobs` as `[name, start, size, kind]`.
+and header spans by file offset. A tree that names `[report] elf` and `map` has its linked ELF and link map read
+instead: they give the units, symbols, functions and exact data directly (see `phase1/linked.py`). A tree with its own
+build writes `functions.tsv` and `data-exact.json` in these columns, and the report reads them the same way. An
+optional `build/<v>/blobs-decoded.json` lists decoded blob spans as `[start, end]` pairs or
+`{start, end, name, kind}` objects by file offset. They are cut to the bytes no header, code or data covers, count
+exact, and fill the map `blobs` as `[name, start, size, kind]`.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from typing import Any
 from cakeunbake.guard.cheats import clean_taints
 from cakeunbake.guard.readme import KOFI
 from cakeunbake.guard.source import definitions, strip
+from cakeunbake.phase1.linked import read_linked
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units
 from cakeunbake.plugin import Plugin
 from cakeunbake.program import Program
@@ -196,9 +199,19 @@ class _Lines:
 
 def measure(project: Project, plugin: Plugin, version: Version, program: Program) -> Measured:
     build_dir = project.build / version.name
-    _columns, rows = read_table(_required(build_dir / "functions.tsv", "the judged functions"), MEASURED_COLUMNS)
-    verdict = json.loads((build_dir / "verify.json").read_text()) if (build_dir / "verify.json").is_file() else {}
-    data_exact = [tuple(x) for x in json.loads(_required(build_dir / "data-exact.json", "the exact data").read_text())]
+    linked = read_linked(project, plugin, version, program) if project.linked(version.name) else None
+    if linked is not None:
+        rows, verdict = linked.rows, linked.verdict
+        data_exact = list(linked.data_exact)
+        units = linked.units
+    else:
+        _columns, rows = read_table(_required(build_dir / "functions.tsv", "the judged functions"), MEASURED_COLUMNS)
+        verdict = json.loads((build_dir / "verify.json").read_text()) if (build_dir / "verify.json").is_file() else {}
+        data_exact = [
+            (int(x[0]), int(x[1]))
+            for x in json.loads(_required(build_dir / "data-exact.json", "the exact data").read_text())
+        ]
+        units = read_units(project.version_dir(version.name))
     header = plugin.header(version, program, project.title)
     head = int(header["bytes"])
     lines = _Lines(project.root)
@@ -248,7 +261,6 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
     if blobs_done > blobs_total:
         raise ProjectError(f"{build_dir / 'blobs-decoded.json'} decodes {blobs_done} of {blobs_total} blob bytes")
     exact_spans.extend((int(e[1]), int(e[1]) + int(e[2])) for e in blob_entries)
-    units = read_units(project.version_dir(version.name))
     facts = dict(version.facts)
     sha256 = facts.get("sha256") or hashlib.sha256(program.data).hexdigest()
     cart_id = str(header.get("game_id", version.name))

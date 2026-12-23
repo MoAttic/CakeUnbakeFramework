@@ -49,6 +49,7 @@ split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
 "src/cakeunbake/cli.py" = ["T20"]
+"src/cakeunbake/plugins/n64/cli.py" = ["T20"]
 "tests/*" = ["T20"]
 
 [tool.mypy]

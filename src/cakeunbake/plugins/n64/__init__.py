@@ -72,7 +72,12 @@ class N64Plugin(Plugin):
     )
 
     def image_name(self, version: Version, program: Program) -> str:
-        return f"{version.name}.z64"
+        if not version.image:
+            raise PluginError(
+                f"version {version.name}: the rebuilt image has no file name; set image in its [[version]] table "
+                "or in [build] of cakeunbake.toml"
+            )
+        return version.image
 
     def header(self, version: Version, program: Program, title: str) -> dict[str, Any]:
         data = program.data

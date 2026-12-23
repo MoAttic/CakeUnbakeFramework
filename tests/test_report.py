@@ -23,7 +23,7 @@ def _project(
         root=tmp_path,
         name="Example",
         plugin="n64",
-        versions=[Version(v, tmp_path / f"{v}.z64") for v in versions],
+        versions=[Version(v, tmp_path / f"{v}.z64", image=f"{v}.z64") for v in versions],
         src=tmp_path / "src",
         include=[tmp_path / "include"],
         asm=tmp_path / "asm",

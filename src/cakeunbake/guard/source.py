@@ -32,6 +32,11 @@ KEYWORDS = frozenset(
         "break",
         "continue",
         "default",
+        "__asm__",
+        "__asm",
+        "asm",
+        "__attribute__",
+        "__attribute",
     ]
 )
 _DEFINITION = re.compile(

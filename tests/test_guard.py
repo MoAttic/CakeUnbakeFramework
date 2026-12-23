@@ -50,6 +50,27 @@ def test_definitions_and_prototypes() -> None:
     assert found == {("Helper", True, True), ("Run", False, True), ("Proto", False, False)}
 
 
+def test_definitions_skip_asm_label_and_attribute_variables() -> None:
+    code = strip(
+        'extern BgRoomProps *bgRoomprops __asm__("roomprops");\n'
+        'extern int gA __asm("a_label");\n'
+        'extern int gB asm("b_label");\n'
+        "extern int gC __attribute__((aligned(16)));\n"
+        "extern int gD __attribute((unused));\n"
+        "int Proto(void);\n"
+    )
+    assert [d.name for d in definitions(code)] == ["Proto"]
+
+
+def test_lint_reports_no_duplicate_for_asm_label_externs(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "include/game/a.h", 'extern BgRoomProps *bgRoomprops __asm__("roomprops");\n')
+    write(root, "include/game/b.h", 'extern BgRoomProps *bgRoomprops __asm__("roomprops");\n')
+    write(root, "include/game/c.h", 'extern int gOther __asm__("other");\nextern int gAttr __attribute__((unused));\n')
+    report = lint(load(root), n64)
+    assert [f for f in report.findings if f.rule == "header.duplicate"] == []
+
+
 def test_cheat_detectors() -> None:
     assert rules('void F(void) { __asm__ volatile("nop"); }') == ["cheat.inline-asm"]
     assert rules('void F(void) { asm("nop"); }') == ["cheat.inline-asm"]

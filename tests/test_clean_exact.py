@@ -194,6 +194,35 @@ def test_detectors() -> None:
 
 
 @pytest.mark.parametrize(
+    "code",
+    [
+        "Camera_SetView(cam);\n",
+        "void Player_UpdateView(Player *p);\n",
+        "void Player_UpdateView(Player *p) {\n    p->health = 3;\n}\n",
+        "UpdateView(cam);\n",
+        "UpdateView (cam);\n",
+        "UpdateView\n(cam);\n",
+    ],
+)
+def test_a_function_name_ending_in_view_is_not_a_view_reference(code: str) -> None:
+    assert view_struct_hits(code, False) == []
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "PlayerView *p;\n",
+        "x = (PlayerView *)y;\n",
+        "n = sizeof(PlayerView);\n",
+        "struct PlayerView v;\n",
+        "void Camera_SetView(PlayerView *p);\n",
+    ],
+)
+def test_a_view_type_reference_is_a_hit(code: str) -> None:
+    assert [(h.rule, h.text) for h in view_struct_hits(code, False)] == [("structure.view-struct", "PlayerView")]
+
+
+@pytest.mark.parametrize(
     "name",
     [
         "reserved0",

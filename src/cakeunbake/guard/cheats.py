@@ -321,12 +321,13 @@ _VIEW_WRAP = re.compile(
     r"|\b\w*(?:offset|base|bytes|raw)\w*\b",
     re.I,
 )
-VIEW_REF = re.compile(r"\b[A-Z]\w*View\b")
+VIEW_REF = re.compile(r"\b[A-Z]\w*View\b(?!\s*\()")
 
 
 def view_struct_hits(text: str, header: bool) -> list[Hit]:
     """`structure.view-struct`: in a header, a struct or typedef named `...View` that wraps offsets. In a C file,
-    every reference to a View type. A view stands in for the real struct, which belongs in the header."""
+    every reference to a View type. A name followed by `(` is a function and is not read. A view stands in for the
+    real struct, which belongs in the header."""
     code = strip(text)
     if header:
         return [

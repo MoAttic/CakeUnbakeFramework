@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from cakeunbake.guard.source import definitions, line_of, strip
@@ -370,26 +370,68 @@ def _tainted_structs(text: str) -> dict[str, list[str]]:
     return out
 
 
-def _referenced_headers(root: Path, source: Path, include_dirs: Sequence[Path]) -> list[Path]:
+_IDENT = re.compile(r"\w+")
+
+
+@dataclass
+class TaintCache:
+    """What `clean_taints` reads once and reuses: the direct includes of each file, the tainted structs of each
+    header and the finished result of each source. A cache is valid while the files on disk do not change."""
+
+    includes: dict[tuple[Path, Path, tuple[Path, ...]], tuple[Path, ...]] = field(default_factory=dict)
+    structs: dict[Path, dict[str, list[str]]] = field(default_factory=dict)
+    sources: dict[tuple[Path, str, tuple[Path, ...]], dict[str, list[str]]] = field(default_factory=dict)
+
+
+def _direct_includes(
+    root: Path, current: Path, include_dirs: Sequence[Path], cache: TaintCache | None
+) -> tuple[Path, ...]:
+    """The files a file includes by quoted path, in the order written, each resolved to the first base that holds it."""
+    key = (root, current, tuple(include_dirs))
+    if cache is not None and key in cache.includes:
+        return cache.includes[key]
+    text = current.read_text(encoding="utf-8", errors="replace")
+    resolved: list[Path] = []
+    for m in _INCLUDE.finditer(text):
+        for base in (current.parent, *include_dirs, root):
+            candidate = base / m.group(1)
+            if candidate.is_file():
+                resolved.append(candidate)
+                break
+    out = tuple(resolved)
+    if cache is not None:
+        cache.includes[key] = out
+    return out
+
+
+def _referenced_headers(
+    root: Path, source: Path, include_dirs: Sequence[Path], cache: TaintCache | None = None
+) -> list[Path]:
     """The headers a C file includes by quoted path, followed through their own includes."""
     found: list[Path] = []
+    seen: set[Path] = set()
     pending = [source]
     while pending:
         current = pending.pop()
-        text = current.read_text(encoding="utf-8", errors="replace")
-        for m in _INCLUDE.finditer(text):
-            for base in (current.parent, *include_dirs, root):
-                candidate = base / m.group(1)
-                if candidate.is_file():
-                    if candidate not in found:
-                        found.append(candidate)
-                        pending.append(candidate)
-                    break
+        for candidate in _direct_includes(root, current, include_dirs, cache):
+            if candidate not in seen:
+                seen.add(candidate)
+                found.append(candidate)
+                pending.append(candidate)
     return found
 
 
+def _header_structs(header: Path, cache: TaintCache | None) -> dict[str, list[str]]:
+    if cache is not None and header in cache.structs:
+        return cache.structs[header]
+    out = _tainted_structs(header.read_text(encoding="utf-8", errors="replace"))
+    if cache is not None:
+        cache.structs[header] = out
+    return out
+
+
 def clean_taints(
-    project_root: Path, source_path: str, include_dirs: Sequence[Path] | None = None
+    project_root: Path, source_path: str, include_dirs: Sequence[Path] | None = None, cache: TaintCache | None = None
 ) -> dict[str, list[str]]:
     """The functions of a C file that are not clean source, with the rules that dirty each one.
 
@@ -397,12 +439,18 @@ def clean_taints(
     pad struct, a View type reference or a placeholder field, or when it names a repo struct that is itself dirty:
     a View struct, a struct with a pad array or a struct with a placeholder field. A build that matches the bytes of
     a dirty function counts it fuzzy.
+
+    With a `cache` the headers, their tainted structs and each source's result are computed once and reused. The
+    result is the same with or without one.
     """
     path = project_root / source_path
     if not source_path or not path.is_file():
         return {}
-    text = path.read_text(encoding="utf-8", errors="replace")
     roots = list(include_dirs) if include_dirs is not None else [project_root / "include"]
+    key = (project_root, source_path, tuple(roots))
+    if cache is not None and key in cache.sources:
+        return {name: list(rules) for name, rules in cache.sources[key].items()}
+    text = path.read_text(encoding="utf-8", errors="replace")
     out = _assign(
         text,
         [
@@ -416,17 +464,21 @@ def clean_taints(
         ],
     )
     dirty: dict[str, list[str]] = {}
-    for header in _referenced_headers(project_root, path, roots):
-        for name, rules in _tainted_structs(header.read_text(encoding="utf-8", errors="replace")).items():
+    for header in _referenced_headers(project_root, path, roots, cache):
+        for name, rules in _header_structs(header, cache).items():
             dirty.setdefault(name, rules)
     if dirty:
         code = strip(text)
         for d in definitions(code):
             if not d.body:
                 continue
-            body = code[d.start : d.end]
+            tokens = set(_IDENT.findall(code[d.start : d.end]))
+            if tokens.isdisjoint(dirty.keys()):
+                continue
             for name, rules in dirty.items():
-                if re.search(rf"\b{re.escape(name)}\b", body):
+                if name in tokens:
                     found = out.setdefault(d.name, [])
                     found += [r for r in rules if r not in found]
+    if cache is not None:
+        cache.sources[key] = {name: list(rules) for name, rules in out.items()}
     return out

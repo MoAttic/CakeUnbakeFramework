@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cakeunbake.guard.cheats import clean_taints
+from cakeunbake.guard.cheats import TaintCache, clean_taints
 from cakeunbake.guard.readme import KOFI
 from cakeunbake.guard.source import definitions, strip
 from cakeunbake.phase1.linked import read_linked
@@ -197,7 +197,17 @@ class _Lines:
         return self.files[source].get(name, 0)
 
 
-def measure(project: Project, plugin: Plugin, version: Version, program: Program) -> Measured:
+class MeasureCache:
+    """What every version of one report run shares: the clean source taints and the function lines per source."""
+
+    def __init__(self, root: Path) -> None:
+        self.taints = TaintCache()
+        self.lines = _Lines(root)
+
+
+def measure(
+    project: Project, plugin: Plugin, version: Version, program: Program, cache: MeasureCache | None = None
+) -> Measured:
     build_dir = project.build / version.name
     linked = read_linked(project, plugin, version, program) if project.linked(version.name) else None
     if linked is not None:
@@ -214,7 +224,8 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
         units = read_units(project.version_dir(version.name))
     header = plugin.header(version, program, project.title)
     head = int(header["bytes"])
-    lines = _Lines(project.root)
+    shared = cache if cache is not None else MeasureCache(project.root)
+    lines = shared.lines
     functions: list[list[Any]] = []
     unit_functions = []
     code = dict.fromkeys(STATES, 0)
@@ -227,7 +238,7 @@ def measure(project: Project, plugin: Plugin, version: Version, program: Program
         score = float(r["score"])
         if state == "exact" and r["source"]:
             if r["source"] not in dirty:
-                dirty[r["source"]] = clean_taints(project.root, r["source"], project.include)
+                dirty[r["source"]] = clean_taints(project.root, r["source"], project.include, shared.taints)
             if r["name"] in dirty[r["source"]]:
                 # Byte exact is not enough: dirty source counts fuzzy and keeps its score.
                 state = "fuzzy"

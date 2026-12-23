@@ -8,7 +8,7 @@ from pathlib import Path
 from cakeunbake import host
 from cakeunbake.phase1.load import load_program
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table
-from cakeunbake.phase1.report import measure, write_reports
+from cakeunbake.phase1.report import MeasureCache, measure, write_reports
 from cakeunbake.phase1.verify import Verdict, verify_version
 from cakeunbake.plugin import Plugin
 from cakeunbake.project import Project, ProjectError
@@ -38,7 +38,8 @@ def run_verify(project: Project, plugin: Plugin, version: str | None = None) -> 
 
 
 def run_report(project: Project, plugin: Plugin) -> list[str]:
-    measured = [measure(project, plugin, v, load_program(plugin, v)) for v in project.versions]
+    cache = MeasureCache(project.root)
+    measured = [measure(project, plugin, v, load_program(plugin, v), cache) for v in project.versions]
     return write_reports(project, plugin, measured)
 
 

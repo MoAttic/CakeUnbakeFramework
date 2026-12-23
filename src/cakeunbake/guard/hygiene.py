@@ -62,7 +62,8 @@ COMMIT_MAX = 100
 def git(root: Path, *args: str) -> str | None:
     """The output of a git command in a tree, or None when git fails or the tree is no repository."""
     try:
-        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=False, timeout=60)
+        command = ["git", "-c", f"safe.directory={root.resolve()}", "-C", str(root), *args]
+        done = subprocess.run(command, capture_output=True, check=False, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.decode(errors="replace") if done.returncode == 0 else None

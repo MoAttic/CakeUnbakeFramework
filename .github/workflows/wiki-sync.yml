@@ -46,5 +46,6 @@ jobs:
             echo "Wiki already matches docs/."
             exit 0
           fi
-          git commit -m "docs(wiki): mirror docs from main (${GITHUB_SHA::12})"
+          short_sha=$(printf '%s' "$GITHUB_SHA" | cut -c1-12)
+          git commit -m "docs(wiki): mirror docs from main ($short_sha)"
           git push origin HEAD

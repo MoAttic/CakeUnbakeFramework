@@ -45,6 +45,8 @@ The side by side comparison covers rendered graphics and GUI only.
 - **Stills:** Keep each shot as its own PNG file and lay the pairs out in a 2 column grid. Never use contact sheets.
 - **Clips:** Pair each demo as H.264 video with AAC audio in faststart MP4, one baseline clip and one native clip.
 - **Capture:** Record from outside the game, as the capture rule in [Phases](Phases) states.
+- **Matched fullscreen:** Record the baseline and native sides fullscreen in the same way, with matching video quality: the same output resolution, frame rate and encode settings. Never record the native side as a floating window.
+- **One continuous session:** On each side, navigate all menu combinations in one unbroken session. Move from one combination to the next without restarting from scratch.
 
 ## 7. Deterministic RNG seeding
 

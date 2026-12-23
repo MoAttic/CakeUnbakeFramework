@@ -75,4 +75,4 @@ Every port reaches all of these before Phase 3 shim removal. Phases 0 through 3 
 
 **Capture rule (every phase):** Keep screenshot and video capture machinery out of game code and port binaries. Visual capture runs externally from the host Wayland testbench, with zero X11 and zero in game capture code.
 
-See [Phase 4 Shim Removal](Phase4ShimRemoval) for the full contract of Phases 3 through 6, [Native UI and GFX](NativeUiGfx) for the drawing rule and [Phase Shim Removal Diagram](diagrams/phase4-waves.d2) for the roadmap.
+See [Phase 4 Shim Removal](Phase4ShimRemoval) for the full contract of Phases 3 through 6, [Native UI and GFX](NativeUiGfx) for the drawing, parity and RNG rules and [Phase Shim Removal Diagram](diagrams/phase4-waves.d2) for the roadmap.

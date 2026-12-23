@@ -1,6 +1,6 @@
 # Clean Native UI and GFX
 
-The rule for Phase 3 and Phase 4 once a port draws its own menus and game graphics. See [Phases](Phases) and [Phase 4 Shim Removal](Phase4ShimRemoval).
+The rule for Phase 3 and Phase 4 once a port draws its own menus and game graphics, with the parity evidence and deterministic RNG standard behind that refactor. It binds N64 and PS2 ports alike. See [Phases](Phases) and [Phase 4 Shim Removal](Phase4ShimRemoval).
 
 ## 1. Parity means look and feel, not drawing quirks
 
@@ -34,3 +34,32 @@ Phase 3 and Phase 4 menus scale to any display with these rules.
 - **Obsidian black surround:** Paint everything outside the menu stage obsidian black, never a stretched or letterboxed copy of the art.
 - **Rail expansion:** Chrome built from 9 slice rails expands with the display up to 16:9. Wider displays such as 21:9 and 64:9 keep the 16:9 stage centered in the dark backdrop.
 - **Portrait reflow:** On portrait displays such as 9:32, stack the layout vertically. Put the 3D preview bays in a top row above the main pane or roster.
+
+## 6. Side by side parity evidence
+
+Every parity journal and phase proof compares the baseline on the left with the refactored native build on the right. The baseline is the cartridge, the disc or the prior release. Both sides get equal size and the same inputs.
+
+The side by side comparison covers rendered graphics and GUI only.
+
+- **Coverage:** Every menu combination and every quick gameplay demo clip has a pair.
+- **Stills:** Keep each shot as its own PNG file and lay the pairs out in a 2 column grid. Never use contact sheets.
+- **Clips:** Pair each demo as H.264 video with AAC audio in faststart MP4, one baseline clip and one native clip.
+- **Capture:** Record from outside the game, as the capture rule in [Phases](Phases) states.
+
+## 7. Deterministic RNG seeding
+
+Every port routes randomness through one seedable seam, `motech_rng`, with its seed in the `g_rngSeed` cvar. Settings and the console both set it.
+
+- **Seed values:** 0 draws boot entropy. A non zero value pins a deterministic seed.
+- **Independent streams:** Gameplay draws from its own stream, apart from cosmetic and UI draws, so an added effect or menu animation never shifts a gameplay result.
+- **Snapshot and restore:** The state of every stream can be saved and restored, so a scenario restarts from the same point.
+- **Display Hz independence:** Draw from fixed simulation ticks and game events, never from rendered frames. With a pinned seed and the same inputs, a scenario or quick gameplay demo reproduces identically on every run at any display Hz.
+- **Authentic odds:** Keep the original generator math wherever players can feel its results.
+
+## 8. Behavior parity gives refactor confidence
+
+The goal is full parity of everything a player can see, hear or feel. With that pinned, a port can refactor away from N64 and PS2 quirks and keep the authentic look and feel. Three layers enforce it together.
+
+- **Engine mechanisms:** The seeded RNG seam, the fixed tick clock and demo replay make a run repeatable.
+- **Conformance tests:** The tests in section 2 pin each player visible behavior and must pass before and after a refactor.
+- **Phase gates:** The exit gates in [Phases](Phases), such as matching golden frames for graphics, prove the result. The side by side evidence in section 6 proves graphics and GUI. A difference a player can notice fails parity unless it is a listed enhancement.

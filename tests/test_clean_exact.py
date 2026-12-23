@@ -9,7 +9,13 @@ import pytest
 from conftest import N64_UNMATCHED, Row, Tree, seed_n64_build, seed_n64_map
 from test_n64 import run
 
-from cakeunbake.guard.cheats import clean_taints, header_pad_hits, placeholder_field_hits, view_struct_hits
+from cakeunbake.guard.cheats import (
+    clean_taints,
+    header_pad_hits,
+    pad_struct_hits,
+    placeholder_field_hits,
+    view_struct_hits,
+)
 from cakeunbake.guard.lint import RULES, budget_table, lint
 from cakeunbake.guard.phase import RECREATE_RULES
 from cakeunbake.plugins.n64 import plugin as n64
@@ -61,6 +67,14 @@ PAD_H = CLEAN_H.replace("    f32 speed;\n", "    f32 speed;\n    u8 pad_0004[0x2
 SIZEOF_PAD_H = CLEAN_H.replace("    f32 speed;\n", "    f32 speed;\n    u8 fill[0x40 - sizeof(f32)];\n")
 VALUE_H = CLEAN_H.replace("s32 health;", "s32 value0;")
 VALUE_C = CLEAN_C.replace("player->health", "player->value0")
+RESERVED_ARRAY_H = CLEAN_H.replace("    f32 speed;\n", "    f32 speed;\n    u8 reserved[0x20];\n")
+RESERVED_HEX_ARRAY_H = CLEAN_H.replace("    f32 speed;\n", "    f32 speed;\n    u8 reserved_0004[0x20];\n")
+RESERVED_FIELD_H = CLEAN_H.replace("s32 health;", "s32 reservedF8;")
+RESERVED_FIELD_C = CLEAN_C.replace("player->health", "player->reservedF8")
+RESERVED_INLINE_C = CLEAN_C.replace(
+    "    player->health = 3;\n",
+    "    struct {\n        u8 reserved[8];\n        s32 x;\n    } local;\n    player->health = 3;\n",
+)
 CHEAT_C = CLEAN_C.replace("player->health = 3;", "*(s32 *)((u8 *)player + 0x10) = 3;")
 MACHINE_C = CLEAN_C.replace("player->health = 3;", "s32 uVar1 = 3;\n    player->health = uVar1;")
 TEMP_C = CLEAN_C.replace("player->health = 3;", "s32 temp_v0 = 3;\n    player->health = temp_v0;")
@@ -70,6 +84,10 @@ DIRTY = {
     "header-pad-struct": (PAD_H, CLEAN_C, "structure.header-pad-struct"),
     "sizeof-pad": (SIZEOF_PAD_H, CLEAN_C, "structure.header-pad-struct"),
     "value0-field": (VALUE_H, VALUE_C, "naming.placeholder-field"),
+    "reserved-array": (RESERVED_ARRAY_H, CLEAN_C, "structure.header-pad-struct"),
+    "reserved-hex-array": (RESERVED_HEX_ARRAY_H, CLEAN_C, "structure.header-pad-struct"),
+    "reserved-field": (RESERVED_FIELD_H, RESERVED_FIELD_C, "naming.placeholder-field"),
+    "reserved-inline-struct": (CLEAN_H, RESERVED_INLINE_C, "style.local-pad-struct"),
     "cheat-cast": (CLEAN_H, CHEAT_C, "cheat.pointer-offset"),
     "machine-name": (CLEAN_H, MACHINE_C, "style.machine-name"),
     "decompiler-temp": (CLEAN_H, TEMP_C, "style.decompiler-temp"),
@@ -173,6 +191,51 @@ def test_detectors() -> None:
     pun = "void F(f32 *a, u32 *b) {\n    __builtin_memcpy(a, b, sizeof(u32));\n}\n"
     assert [h.rule for h in placeholder_field_hits(pun)] == ["naming.placeholder-field"]
     assert placeholder_field_hits("__builtin_memcpy(&dst, &src, sizeof(Vec3));\n") == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "reserved0",
+        "reserved_0x10",
+        "reserved0c",
+        "reservedF8",
+        "reserved20A",
+        "reservedb4c",
+        "unk0c",
+        "unkb4c",
+        "value0",
+        "field_0x10",
+        "unk4",
+    ],
+)
+def test_reserved_and_hex_placeholder_scalars_are_hits(name: str) -> None:
+    hits = placeholder_field_hits(f"s32 {name};\n")
+    assert [(h.rule, h.text) for h in hits] == [("naming.placeholder-field", name)]
+
+
+@pytest.mark.parametrize("name", ["reserved", "reservedCount", "reserved_face", "value_added", "field_c"])
+def test_real_identifiers_are_not_placeholder_fields(name: str) -> None:
+    assert placeholder_field_hits(f"s32 {name};\n") == []
+
+
+def test_reserved_arrays_are_hits_in_header_structs_and_inline_c_structs() -> None:
+    assert [h.line for h in header_pad_hits(RESERVED_ARRAY_H)] == [6]
+    assert len(header_pad_hits(RESERVED_HEX_ARRAY_H)) == 1
+    assert header_pad_hits("typedef struct A {\n    s32 reservedCount;\n} A;\n") == []
+    assert [h.rule for h in pad_struct_hits(RESERVED_INLINE_C)] == ["style.local-pad-struct"]
+    assert pad_struct_hits(CLEAN_C) == []
+
+
+def test_reserved_dodges_demote_to_fuzzy_through_clean_taints(graded_tree: Tree) -> None:
+    build(graded_tree, RESERVED_FIELD_H, RESERVED_FIELD_C)
+    assert "naming.placeholder-field" in clean_taints(graded_tree.root, SOURCE)["PlayerUpdate"]
+    functions, _ = graded(graded_tree)
+    assert functions["exact"] == 0 and functions["fuzzy"] == 1
+    build(graded_tree, RESERVED_ARRAY_H, CLEAN_C)
+    assert "structure.header-pad-struct" in clean_taints(graded_tree.root, SOURCE)["PlayerUpdate"]
+    build(graded_tree, CLEAN_H, RESERVED_INLINE_C)
+    assert "style.local-pad-struct" in clean_taints(graded_tree.root, SOURCE)["PlayerUpdate"]
 
 
 def test_the_new_rules_are_known_phase_two_rules() -> None:

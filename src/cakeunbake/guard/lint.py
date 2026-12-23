@@ -20,14 +20,15 @@ Rules, by family:
 - naming: function, type and file names against the coding scheme of the project, reserved identifiers, and
   `naming.raw-file` for a file named `code_800*`, `data_800*` or `sub_*`.
 - style: `style.decompiler-temp` for `spXX`, `temp_*`, `var_*`, `argN` and `phi_*`, and `style.local-pad-struct`
-  for an inline struct in a `.c` or `.cpp` file that holds a `pad`, `gap` or `unk` array (a complete private
+  for an inline struct in a `.c` or `.cpp` file that holds a `pad`, `gap`, `unk` or `reserved` array (a complete private
   helper struct without them is fine), `style.javadoc` for a function definition outside `lib/` without a
   `/** ... */` docblock holding a summary, an `@param` per named parameter and an `@return` for a value, and
   `style.pad-access` for any `.pad`, `->pad`, `.gap` or `->gap` field
   use, so a header splits a pad into real fields without breaking a caller.
 - clean: `structure.view-struct` for a struct or typedef named `...View` that wraps offsets and for a View type in a
-  C function, `structure.header-pad-struct` for a `pad`, `gap`, `unk` or `padding` array or `sizeof` arithmetic
-  size in a header struct, and `naming.placeholder-field` for `value0`, `field_0x10`, `unk4` style fields and raw
+  C function, `structure.header-pad-struct` for a `pad`, `gap`, `unk`, `padding` or `reserved` array or `sizeof`
+  arithmetic size in a header struct, and `naming.placeholder-field` for `value0`, `field_0x10`, `unk4`,
+  `reserved0`, `reserved_0x10` and `reserved0c` style fields and raw
   scalar `__builtin_memcpy` type puns. These three take a budget, so a legacy tree ratchets them down. The build
   reads the same detectors: a function that builds exact but is dirty counts fuzzy.
 

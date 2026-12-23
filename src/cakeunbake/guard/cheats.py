@@ -2,7 +2,8 @@
 
 A matching build proves the bytes. These prove the source that made them is real C: no inline assembly, no
 assembler macros, no FAKEMATCH or NON_MATCHING side, no raw words in tracked assembly and no raw pointer offset
-casts that stand in for a struct. The same detection taints a function in the build, so a function that builds
+casts that stand in for a struct. No `pad`, `gap`, `unk` or `reserved` arrays and no `reserved` placeholder
+fields stand in for a layout either. The same detection taints a function in the build, so a function that builds
 exact only through a cheat counts fuzzy.
 """
 
@@ -181,7 +182,7 @@ def _assign(text: str, hits: list[Hit]) -> dict[str, list[str]]:
 
 RAW_FILE = re.compile(r"^(?:code_800|data_800|sub_)", re.I)
 DECOMPILER_TEMP = re.compile(r"\b(?:sp(?=[0-9A-F]*\d)[0-9A-F]{2,3}|temp_\w+|var_\w+|arg\d+|phi_\w+)\b")
-_PAD_MEMBER = re.compile(r"\b(?:pad|gap|unk)\w*\s*\[", re.I)
+_PAD_MEMBER = re.compile(r"\b(?:pad|gap|unk|reserved)\w*\s*\[", re.I)
 _STRUCT_OPEN = re.compile(r"\b(?:struct|union)\b[^;{}()]*\{")
 
 
@@ -197,7 +198,7 @@ def temp_hits(text: str) -> list[Hit]:
 
 
 def pad_struct_hits(text: str) -> list[Hit]:
-    """Every inline struct or union that stands in for a layout with a `pad`, `gap` or `unk` array."""
+    """Every inline struct or union that stands in for a layout with a `pad`, `gap`, `unk` or `reserved` array."""
     code = strip(text)
     hits: list[Hit] = []
     for match in _STRUCT_OPEN.finditer(code):
@@ -295,13 +296,14 @@ def struct_defs(code: str) -> list[StructDef]:
     return out
 
 
-_PAD_ARRAY = re.compile(r"\b(?:pad|gap|unk|padding)\w*\s*\[", re.I)
+_PAD_ARRAY = re.compile(r"\b(?:pad|gap|unk|padding|reserved)\w*\s*\[", re.I)
 _SIZEOF_PAD = re.compile(r"\[[^\]\n]*(?:-\s*sizeof\b|\bsizeof\s*\([^)\n]*\)\s*[-+])[^\]\n]*\]")
 
 
 def header_pad_hits(text: str) -> list[Hit]:
-    """`structure.header-pad-struct`: a `pad`, `gap`, `unk` or `padding` array, or a `sizeof` arithmetic array size,
-    inside a struct or union. A header struct names the fields it holds, so a gap is a field not found yet."""
+    """`structure.header-pad-struct`: a `pad`, `gap`, `unk`, `padding` or `reserved` array, or a
+    `sizeof` arithmetic array size, inside a struct or union. A header struct names the fields it holds, so a gap is
+    a field not found yet."""
     code = strip(text)
     seen: dict[int, Hit] = {}
     for d in struct_defs(code):
@@ -335,14 +337,16 @@ def view_struct_hits(text: str, header: bool) -> list[Hit]:
     return [Hit("structure.view-struct", line_of(code, m.start()), m.group(0)) for m in VIEW_REF.finditer(code)]
 
 
-PLACEHOLDER_FIELD = re.compile(r"\b(?:value|field|unk|member)_?(?:0x[0-9A-Fa-f]+|\d+)\b")
+PLACEHOLDER_FIELD = re.compile(
+    r"\b(?:value|field|unk|member|reserved)_?(?:0x[0-9A-Fa-f]+|[0-9A-Fa-f]*\d[0-9A-Fa-f]*)\b"
+)
 _SCALAR = r"(?:u8|s8|u16|s16|u32|s32|u64|s64|f32|f64|float|double|int|short|long|char|unsigned(?:\s+\w+)?|u?int\d+_t)"
 MEMCPY_PUN = re.compile(r"\b__builtin_memcpy\s*\([^;]*?\bsizeof\s*\(\s*(?:const\s+)?" + _SCALAR + r"\s*\)")
 
 
 def placeholder_field_hits(text: str) -> list[Hit]:
-    """`naming.placeholder-field`: a generic numbered field (`value0`, `field_0x10`, `unk4`) and a raw scalar
-    `__builtin_memcpy` type pun."""
+    """`naming.placeholder-field`: a generic numbered field (`value0`, `field_0x10`, `unk4`, `reserved0`,
+    `reserved_0x10`, `reserved0c`) and a raw scalar `__builtin_memcpy` type pun."""
     code = strip(text)
     hits = [
         Hit("naming.placeholder-field", line_of(code, m.start()), m.group(0)) for m in PLACEHOLDER_FIELD.finditer(code)

@@ -12,8 +12,8 @@
   placeholder name, no decompiler temporary, no raw pointer offset, no local pad struct stub, no unit extern, no
   pad field access, no unit without its owning header include, no duplicate type across headers, no View struct,
   no header pad struct, no placeholder field and no lint error or budgeted finding of any rule.
-- Phase 3 proof: one hundred percent of the functions are exact, every version rebuilds to its hash of record and
-  no cheat is left, budgeted or not. This phase unlocks the Exact Native Port.
+- Phase 3 proof: one hundred percent of the functions are exact as `cakeunbake report` grades them, every version
+  rebuilds to its hash of record and no cheat is left, budgeted or not. This phase unlocks the Exact Native Port.
 - Phase 4 port: cutover readiness. It reports Recomp unlocked against Exact Native Port unlocked, and is done
   when both are.
 
@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cakeunbake.guard.cache import Finding
-from cakeunbake.guard.cheats import raw_file_name
-from cakeunbake.guard.lint import lint
+from cakeunbake.guard.cheats import TaintCache, raw_file_name
+from cakeunbake.guard.lint import lint, tree_cache
 from cakeunbake.phase1.coverage import (
     BlobCheck,
     blobs_path,
@@ -40,6 +40,7 @@ from cakeunbake.phase1.coverage import (
     read_blobs,
     receipt_match,
 )
+from cakeunbake.phase1.grade import grade
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_symbols, read_table, read_units
 from cakeunbake.pipeline import dig_dir
 from cakeunbake.plugin import Plugin, PluginError
@@ -85,8 +86,8 @@ class PhaseState:
         return f"phase {self.number} {self.name}: {'done' if self.done else 'open'}, {self.detail}"
 
 
-def _functions(project: Project, version: str) -> list[dict[str, str]]:
-    return read_table(project.build / version / "functions.tsv", MEASURED_COLUMNS)[1]
+def _functions(project: Project, version: str, taints: TaintCache) -> list[dict[str, str]]:
+    return grade(project, read_table(project.build / version / "functions.tsv", MEASURED_COLUMNS)[1], taints)
 
 
 def _pct(part: int, total: int) -> float:
@@ -147,6 +148,7 @@ def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseS
     placeholder_symbols = 0
     data_units = data_unmapped = data_unplaced = data_gaps = 0
     data_mapped = data_total = 0
+    taints = tree_cache(project)
     for v in versions:
         units = read_units(project.version_dir(v))
         symbols = read_symbols(project.version_dir(v))
@@ -165,7 +167,7 @@ def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseS
         unmapped += sum(1 for u in units if u.path.startswith("unmapped/"))
         raw_units += sum(1 for u in units if raw_file_name(Path(u.path).stem))
         unit_bytes = sum(u.end - u.start for u in units if u.kind == "code")
-        rows = _functions(project, v)
+        rows = _functions(project, v, taints)
         functions += len(rows)
         compiled += sum(1 for r in rows if r["state"] in COMPILED)
         exact += sum(1 for r in rows if r["state"] == "exact")

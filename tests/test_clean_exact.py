@@ -10,6 +10,7 @@ from conftest import N64_UNMATCHED, Row, Tree, seed_n64_build, seed_n64_map
 from test_n64 import run
 
 from cakeunbake.guard.cheats import (
+    TaintCache,
     clean_taints,
     header_pad_hits,
     pad_struct_hits,
@@ -17,7 +18,8 @@ from cakeunbake.guard.cheats import (
     view_struct_hits,
 )
 from cakeunbake.guard.lint import RULES, budget_table, lint
-from cakeunbake.guard.phase import RECREATE_RULES
+from cakeunbake.guard.phase import RECREATE_RULES, phases
+from cakeunbake.phase1.grade import grade
 from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
 
@@ -140,6 +142,64 @@ def test_dirty_byte_exact_function_demotes_to_fuzzy_and_cleaning_restores_exact(
     functions, percent = graded(graded_tree)
     assert functions["exact"] == 1 and functions["fuzzy"] == 0
     assert percent == 100.0
+
+
+PINS = {
+    "asm": 'register s32 next asm("$3") = 3;',
+    "asm-spaced": 'register s32 next asm ("$3") = 3;',
+    "gnu-asm": 'register s32 next __asm__("$3") = 3;',
+    "short-asm": 'register s32 next __asm("$3") = 3;',
+    "pointer": 'register s32 *next asm("a0");',
+    "own-line": 'register s32 next\n        asm("$3") = 3;',
+}
+
+
+def exact_share(tree: Tree) -> str:
+    """The share of exact functions that the phase command reads for the proof phase."""
+    detail = phases(load(tree.root), n64, [])[3].detail
+    return next(part for part in detail.split(", ") if part.endswith("functions exact"))
+
+
+@pytest.mark.parametrize("spelling", sorted(PINS))
+def test_a_register_pin_counts_fuzzy_in_lint_report_and_phase_alike(graded_tree: Tree, spelling: str) -> None:
+    pinned = CLEAN_C.replace("player->health = 3;", PINS[spelling] + "\n    player->health = 3;")
+    build(graded_tree, CLEAN_H, pinned)
+    assert [f.path for f in lint(load(graded_tree.root), n64).errors if f.rule == "cheat.inline-asm"] == [SOURCE]
+    assert clean_taints(graded_tree.root, SOURCE) == {"PlayerUpdate": ["cheat.inline-asm"]}
+    functions, percent = graded(graded_tree)
+    assert functions["exact"] == 0 and functions["fuzzy"] == 1
+    assert 99.0 <= percent < 100.0
+    assert exact_share(graded_tree) == "0.00% of 4 functions exact"
+    build(graded_tree, CLEAN_H, CLEAN_C)
+    functions, _ = graded(graded_tree)
+    assert functions["exact"] == 1
+    assert exact_share(graded_tree) == "25.00% of 4 functions exact"
+
+
+@pytest.mark.parametrize("case", sorted(DIRTY))
+def test_phase_grades_a_dirty_function_as_the_report_does(graded_tree: Tree, case: str) -> None:
+    header, source, _rule = DIRTY[case]
+    build(graded_tree, header, source)
+    assert exact_share(graded_tree) == "0.00% of 4 functions exact"
+
+
+def test_grade_demotes_only_exact_rows_of_dirty_functions_and_keeps_the_input(graded_tree: Tree) -> None:
+    pinned = CLEAN_C.replace("player->health = 3;", PINS["asm"]) + "\nvoid Other(void) {\n}\n"
+    build(graded_tree, CLEAN_H, pinned)
+    rows = [
+        {"name": name, "state": state, "score": "0.9", "source": source}
+        for name, state, source in (
+            ("PlayerUpdate", "exact", SOURCE),
+            ("PlayerUpdate", "unmatched", SOURCE),
+            ("PlayerUpdate", "exact", ""),
+            ("Other", "exact", SOURCE),
+        )
+    ]
+    before = [dict(r) for r in rows]
+    got = grade(load(graded_tree.root), rows, TaintCache())
+    assert [r["state"] for r in got] == ["fuzzy", "unmatched", "exact", "exact"]
+    assert {r["score"] for r in got} == {"0.9"}
+    assert rows == before
 
 
 def test_demotion_keeps_the_fuzzy_score_of_the_function(graded_tree: Tree) -> None:

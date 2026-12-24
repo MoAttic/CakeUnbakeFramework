@@ -4,7 +4,7 @@ This page is normative. The key words MUST, MUST NOT, SHOULD and MAY are used as
 
 ## Exact and fuzzy grading
 
-Grading has no extra progress bar. A function is exact only when its bytes match and its source is clean. The same detectors that `cakeunbake lint` runs also judge each function in `cakeunbake report`.
+Grading has no extra progress bar. A function is exact only when its bytes match and its source is clean. The same detectors that `cakeunbake lint` runs also judge each function in `cakeunbake report` and `cakeunbake phase`, so both count the same exact functions.
 
 - A function that the build calls exact MUST count fuzzy while its body is not clean source.
 - A function that the build calls exact MUST count fuzzy while a repo struct it names is not clean source.
@@ -14,6 +14,7 @@ Grading has no extra progress bar. A function is exact only when its bytes match
 ## What makes a function dirty
 
 - A cheat: `cheat.*` rules such as inline assembly, `FAKEMATCH`, raw pointer offsets and byte indexing.
+- A variable pinned to a register, such as `register int x asm("$3")`, in any spelling of the keyword. It counts as `cheat.inline-asm`.
 - A use of a macro that expands to inline assembly, by itself or through another macro, in the file or in a header it includes. It counts as `cheat.inline-asm` in the function that uses it.
 - A cheat in an `inline` helper of the same file. The compiler puts the helper inside each function that calls it, so each of those is dirty too.
 - A machine name such as `uVar1`, `local_20` or `param_1`, and a decompiler temporary such as `temp_*` or `var_*`.

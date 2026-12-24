@@ -28,10 +28,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from cakeunbake.guard.cheats import TaintCache, clean_taints
+from cakeunbake.guard.cheats import TaintCache
 from cakeunbake.guard.lint import tree_cache
 from cakeunbake.guard.readme import KOFI
 from cakeunbake.guard.source import definitions, strip
+from cakeunbake.phase1.grade import grade
 from cakeunbake.phase1.linked import read_linked
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units
 from cakeunbake.plugin import Plugin
@@ -233,16 +234,9 @@ def measure(
     count = dict.fromkeys(STATES, 0)
     exact_spans = []
     fuzzy_spans = []
-    dirty: dict[str, dict[str, list[str]]] = {}
-    for r in rows:
+    for r in grade(project, rows, shared.taints):
         address, size, state = int(r["address"], 16), int(r["size"]), r["state"]
         score = float(r["score"])
-        if state == "exact" and r["source"]:
-            if r["source"] not in dirty:
-                dirty[r["source"]] = clean_taints(project.root, r["source"], project.include, shared.taints)
-            if r["name"] in dirty[r["source"]]:
-                # Byte exact is not enough: dirty source counts fuzzy and keeps its score.
-                state = "fuzzy"
         offset = program.offset_of(address)
         at = offset if offset is not None else 0
         source = r["source"]

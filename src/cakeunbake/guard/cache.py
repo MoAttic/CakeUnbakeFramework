@@ -78,7 +78,7 @@ CI_TEMPLATE = """\
 set -eu
 JOBS=${JOBS:-$(nproc)}
 base=${1:-HEAD~1}
-changed=$(git diff --name-only --no-renames "$base" -- '*.c' '*.cpp' '*.h')
+changed=$(git diff --name-only --no-renames "$base" -- ':(icase)*.c' ':(icase)*.cpp' ':(icase)*.h')
 if [ -n "$changed" ]; then
     printf '%s\\n' "$changed" | xargs cakeunbake lint
 else

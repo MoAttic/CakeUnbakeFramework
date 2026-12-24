@@ -54,7 +54,16 @@ def test_the_entry_point_group_is_declared_in_the_package() -> None:
 
 @pytest.mark.parametrize(
     ("path", "title", "header"),
-    [("a.c", "C", False), ("a.h", "C", True), ("a.cpp", "C++", False), ("a.hpp", "C++", True), ("a.S", "ASM", False)],
+    [
+        ("a.c", "C", False),
+        ("a.h", "C", True),
+        ("A.H", "C", True),
+        ("A.C", "C", False),
+        ("a.cpp", "C++", False),
+        ("a.hpp", "C++", True),
+        ("A.HPP", "C++", True),
+        ("a.S", "ASM", False),
+    ],
 )
 def test_a_path_belongs_to_one_language(path: str, title: str, header: bool) -> None:
     assert language.title_of(path) == title and language.is_header(path) is header
@@ -93,6 +102,13 @@ def test_a_claimed_suffix_or_name_fails_fast(monkeypatch: pytest.MonkeyPatch) ->
 
     entries(monkeypatch, FakeEntry("zig", Twin()))
     with pytest.raises(PluginError, match=r"suffix \.c is claimed by both c and zig"):
+        language.registry()
+
+    class Upper(Zig):
+        suffixes = (".H",)
+
+    entries(monkeypatch, FakeEntry("zig", Upper()))
+    with pytest.raises(PluginError, match=r"suffix \.H is claimed by both c and zig"):
         language.registry()
 
     class Same(Zig):

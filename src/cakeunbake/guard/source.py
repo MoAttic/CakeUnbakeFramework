@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from cakeunbake.language import title_of
 
@@ -112,7 +112,7 @@ def definitions(code: str) -> list[Definition]:
         if depth_at[match.start("name")] != 0:
             continue
         body = match.group("end") == "{"
-        end = _close(code, match.end() - 1) if body else match.end()
+        end = min(closing_brace(code, match.end() - 1) + 1, len(code)) if body else match.end()
         out.append(
             Definition(
                 name,
@@ -153,7 +153,7 @@ def type_definitions(code: str) -> list[TypeDefinition]:
     for match in _TYPE.finditer(code):
         if depth_at[match.start("kind")] != 0:
             continue
-        end = _close(code, match.end() - 1)
+        end = min(closing_brace(code, match.end() - 1) + 1, len(code))
         alias = ""
         if match.group("td"):
             tail = re.match(r"[^;{}]*", code[end:])
@@ -168,31 +168,79 @@ def type_definitions(code: str) -> list[TypeDefinition]:
     return out
 
 
+_TOKEN = re.compile(r"[{}]|^[ \t]*#[ \t]*(?P<word>if|ifdef|ifndef|elif|elifdef|elifndef|else|endif)\b", re.M)
+
+
+@dataclass
+class _Conditional:
+    """One open `#if` group: the open braces before it and those at the end of each branch read so far."""
+
+    before: tuple[bool, ...]
+    ends: list[tuple[bool, ...]] = field(default_factory=list)
+
+    def after(self) -> tuple[bool, ...]:
+        """The open braces that hold after `#endif`.
+
+        Only one branch is ever compiled. Branches that disagree come from a brace that a later group of the same
+        condition balances, so the branch that moved the depth furthest wins, and the first one on a tie.
+        """
+        return max(self.ends, key=lambda end: abs(len(end) - len(self.before)))
+
+
+def _branch(groups: list[_Conditional], word: str, braces: tuple[bool, ...]) -> tuple[bool, ...]:
+    """The open braces after one conditional directive, with the stack of open groups kept in step."""
+    if word.startswith("if"):
+        groups.append(_Conditional(braces))
+        return braces
+    if not groups:
+        return braces
+    groups[-1].ends.append(braces)
+    return groups.pop().after() if word == "endif" else groups[-1].before
+
+
 def _depths(code: str) -> list[int]:
-    """The brace depth at every offset. The braces of `extern "C"` and `namespace` blocks add no depth."""
+    """The brace depth at every offset. The braces of `extern "C"` and `namespace` blocks add no depth.
+
+    Every branch of a preprocessor conditional starts from the depth before the conditional.
+    """
     transparent = {m.end() - 1 for m in _TRANSPARENT.finditer(code)}
-    depths = [0] * (len(code) + 1)
-    depth = 0
-    stack: list[bool] = []
-    for i, ch in enumerate(code):
-        depths[i] = depth
-        if ch == "{":
-            stack.append(i in transparent)
-            if i not in transparent:
-                depth += 1
-        elif ch == "}" and stack and not stack.pop():
-            depth -= 1
-    depths[len(code)] = depth
-    return depths
+    depths: list[int] = []
+    braces: tuple[bool, ...] = ()
+    groups: list[_Conditional] = []
+    for token in _TOKEN.finditer(code):
+        at, word = token.start(), token.group("word")
+        depths += [braces.count(True)] * (at + 1 - len(depths))
+        if word is None:
+            braces = (*braces, at not in transparent) if code[at] == "{" else braces[:-1]
+        else:
+            braces = _branch(groups, word, braces)
+    return depths + [braces.count(True)] * (len(code) + 1 - len(depths))
 
 
-def _close(code: str, open_at: int) -> int:
-    depth = 0
-    for i in range(open_at, len(code)):
-        if code[i] == "{":
-            depth += 1
-        elif code[i] == "}":
-            depth -= 1
-            if depth == 0:
-                return i + 1
+def closing_brace(code: str, open_at: int) -> int:
+    """The offset of the brace that closes the one at `open_at` in stripped code, or the length of the code.
+
+    A block that opens inside a branch of a preprocessor conditional never closes in a sibling branch. A block that
+    each branch closes for itself ends at the last of those braces.
+    """
+    braces: tuple[bool, ...] = ()
+    groups: list[_Conditional] = []
+    sibling = 0
+    closed = len(code)
+    for token in _TOKEN.finditer(code, open_at):
+        at, word = token.start(), token.group("word")
+        if sibling:
+            sibling += (word or "").startswith("if") - (word == "endif")
+        elif word is None:
+            if code[at] == "{" and (braces or at == open_at):
+                braces = (*braces, True)
+            elif code[at] == "}" and braces:
+                braces = braces[:-1]
+                closed = at
+        elif not groups and word.startswith("el"):
+            sibling = 1
+        else:
+            braces = _branch(groups, word, braces)
+        if not braces and not groups:
+            return closed
     return len(code)

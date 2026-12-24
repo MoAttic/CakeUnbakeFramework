@@ -14,7 +14,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cakeunbake.guard.source import definitions, line_of, strip
+from cakeunbake.guard.source import closing_brace, definitions, line_of, strip
 
 INLINE_ASM = re.compile(r"\b(?:__asm__|__asm|asm)\b\s*(?:volatile\b|__volatile__\b)?\s*(?:goto\s*)?\(")
 FAKEMATCH = re.compile(r"\bFAKEMATCH\b")
@@ -203,14 +203,7 @@ def pad_struct_hits(text: str) -> list[Hit]:
     hits: list[Hit] = []
     for match in _STRUCT_OPEN.finditer(code):
         open_at = match.end() - 1
-        depth = 0
-        end = len(code)
-        for i in range(open_at, len(code)):
-            depth += (code[i] == "{") - (code[i] == "}")
-            if depth == 0:
-                end = i
-                break
-        member = _PAD_MEMBER.search(code, open_at, end)
+        member = _PAD_MEMBER.search(code, open_at, closing_brace(code, open_at))
         if member:
             hits.append(Hit("style.local-pad-struct", line_of(code, match.start()), _line(code, member.start())))
     return hits
@@ -245,13 +238,7 @@ def type_names(text: str) -> list[tuple[str, int]]:
         for m in pattern.finditer(code):
             seen.setdefault(m.group(1), line_of(code, m.start(1)))
     for m in re.finditer(r"\btypedef\s+(?:struct|union|enum)\b[^;{}]*\{", code):
-        depth, i = 0, m.end() - 1
-        while i < len(code):
-            depth += (code[i] == "{") - (code[i] == "}")
-            if depth == 0:
-                break
-            i += 1
-        tail = _TYPEDEF_BODY.match(code, i)
+        tail = _TYPEDEF_BODY.match(code, closing_brace(code, m.end() - 1))
         if tail:
             seen.setdefault(tail.group(1), line_of(code, tail.start(1)))
     return sorted(seen.items(), key=lambda kv: kv[1])
@@ -266,20 +253,11 @@ class StructDef:
     end: int
 
 
-def _matching_brace(code: str, open_at: int) -> int:
-    depth = 0
-    for i in range(open_at, len(code)):
-        depth += (code[i] == "{") - (code[i] == "}")
-        if depth == 0:
-            return i
-    return len(code)
-
-
 def struct_defs(code: str) -> list[StructDef]:
     """Every struct and union with a body in stripped code, nested ones included, with its tag and alias."""
     out: list[StructDef] = []
     for match in _STRUCT_OPEN.finditer(code):
-        close = _matching_brace(code, match.end() - 1)
+        close = closing_brace(code, match.end() - 1)
         names: list[str] = []
         tag = re.match(r"(?:struct|union)\s+(\w+)", match.group(0))
         if tag:

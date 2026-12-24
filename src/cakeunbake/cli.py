@@ -312,7 +312,7 @@ def parser() -> argparse.ArgumentParser:
     r.set_defaults(run=cmd_recipe)
 
     lnt = sub.add_parser("lint", help="phase 2: the source recreation guardrails")
-    lnt.add_argument("paths", nargs="*")
+    lnt.add_argument("paths", nargs="*", help="files, or folders to read recursively")
     lnt.add_argument(
         "--diff",
         metavar="REF",

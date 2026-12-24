@@ -191,18 +191,19 @@ def matches_case(name: str, case: str) -> bool:
     return lower_ok and bool(dict(CASES)["lower"].match(name))
 
 
+def _sources_under(folder: Path) -> list[Path]:
+    """Every source and header file of a folder and its sub folders."""
+    return [p for p in sorted(folder.rglob("*")) if p.is_file() and language(p.name)]
+
+
 def tracked_sources(project: Project) -> list[Path]:
-    roots = [project.src, *project.include]
-    seen: set[Path] = set()
-    out: list[Path] = []
-    for root in roots:
-        if not root.is_dir():
-            continue
-        for path in sorted(root.rglob("*")):
-            if path.is_file() and language(path.name) and path not in seen:
-                seen.add(path)
-                out.append(path)
-    return out
+    roots = [r for r in (project.src, *project.include) if r.is_dir()]
+    return list(dict.fromkeys(p for root in roots for p in _sources_under(root)))
+
+
+def named_sources(paths: list[Path]) -> list[Path]:
+    """The files that a list of paths names, each once: a file as it is and a folder as the sources under it."""
+    return list(dict.fromkeys(p for path in paths for p in (_sources_under(path) if path.is_dir() else [path])))
 
 
 def _is_library(rel: str) -> bool:
@@ -445,7 +446,7 @@ def _owner_include(project: Project, rel: str, text: str, stem: str, defs: list[
     if stem in included:
         return []
     owned = any(
-        (root / f"{stem}{suffix}").is_file() or any(root.rglob(f"{stem}{suffix}"))
+        any(p.stem == stem for p in root.rglob(f"{stem}{suffix}", case_sensitive=False))
         for root in (*project.include, project.root / os.path.dirname(rel))
         if root.is_dir()
         for suffix in header_suffixes()
@@ -458,7 +459,7 @@ def _owner_include(project: Project, rel: str, text: str, stem: str, defs: list[
 
 
 def lint(project: Project, plugin: Plugin, paths: list[Path] | None = None) -> LintReport:
-    files = paths if paths is not None else tracked_sources(project)
+    files = named_sources(paths) if paths is not None else tracked_sources(project)
     report = LintReport(files=len(files))
     prototypes: dict[str, list[tuple[str, int]]] = {}
     defined: dict[str, tuple[str, int, bool]] = {}

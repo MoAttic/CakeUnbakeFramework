@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from cakeunbake.guard.source import language
+from cakeunbake.language import is_header
 from cakeunbake.phase1.model import Symbol, Unit, read_symbols, read_units, write_symbols, write_units
 from cakeunbake.plugin import c_identifier
 from cakeunbake.project import Project
@@ -253,7 +254,7 @@ def _move_files(project: Project, old_stem: str, new_stem: str) -> list[Path]:
         source.rename(temp)
         temp.rename(target)
         touched += [source, target]
-    for header_old, header_new in [(s, t) for s, t in moves if s.suffix in (".h", ".hpp")]:
+    for header_old, header_new in [(s, t) for s, t in moves if is_header(s.name)]:
         old_rel = f"{old_stem}{header_old.suffix}"
         new_rel = f"{new_stem}{header_new.suffix}"
         targets = {old_rel: new_rel, os.path.basename(old_rel): os.path.basename(new_rel)}

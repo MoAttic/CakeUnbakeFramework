@@ -135,7 +135,7 @@ def check(root: Path) -> list[Finding]:
             Finding("release.marker", "packaging", "the Portable archive needs portable.txt beside the game")
         )
 
-    sources = [p for p in files if p.suffix in SOURCE_SUFFIXES]
+    sources = [p for p in files if p.suffix.lower() in SOURCE_SUFFIXES]
     texts = {p.relative_to(root).as_posix(): p.read_text(errors="replace") for p in sources}
     if texts and not any(FIRST_RUN_CALL in t for t in texts.values()):
         findings.append(Finding("release.first-run", "shim", f"the game must call {FIRST_RUN_CALL} before it boots"))

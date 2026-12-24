@@ -98,7 +98,7 @@ def sanitizer_findings(root: Path, files: list[Path]) -> list[Finding]:
 
 
 def unit_tests(root: Path, files: list[Path]) -> list[Path]:
-    return [p for p in files if p.suffix in SOURCE_SUFFIXES and p.relative_to(root).parts[0] in UNIT_DIRS]
+    return [p for p in files if p.suffix.lower() in SOURCE_SUFFIXES and p.relative_to(root).parts[0] in UNIT_DIRS]
 
 
 def timeout_findings(cmake: str, tests: list[Path]) -> list[Finding]:
@@ -133,9 +133,9 @@ def header_findings(root: Path, files: list[Path]) -> list[Finding]:
     out: list[Finding] = []
     for path in files:
         rel = path.relative_to(root).as_posix()
-        if path.suffix in (".hpp", ".hh", ".hxx"):
+        if path.suffix.lower() in (".hpp", ".hh", ".hxx"):
             out.append(Finding("quality.c23-header", rel, "a C++ header in a tree that declares C23"))
-        elif path.suffix in HEADER_SUFFIXES:
+        elif path.suffix.lower() in HEADER_SUFFIXES:
             text = _read(path)
             code = strip(text)
             guard = CXX_GUARD.search(code) or EXTERN_C.search(text)

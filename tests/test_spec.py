@@ -153,6 +153,11 @@ def test_a_static_function_is_private_and_a_missing_docblock_is_empty() -> None:
     assert not hidden.public and hidden.doc.empty
 
 
+def test_a_function_after_a_branched_brace_keeps_its_symbol() -> None:
+    text = "void Start(int a) {\n#ifdef A\n    if (a) {\n#else\n    if (!a) {\n#endif\n    }\n}\n" + MAIN_C
+    assert [s.name for s in symbols(text, "src/a.c")] == ["Start", *(s.name for s in symbols(MAIN_C, "src/a.c"))]
+
+
 def test_a_typedef_struct_and_an_enum_in_a_header() -> None:
     found = {s.name: s for s in symbols(ACTOR_H, "include/game/actor.h")}
     assert found["Actor"].kind == "struct" and found["Actor"].public
@@ -190,6 +195,13 @@ def test_a_header_and_a_source_with_one_stem_make_one_page(tmp_path: Path) -> No
         ("src", ("game",), "actor_ai", ["src/game/actor_ai.c"]),
     ]
     assert [p.relpath.as_posix() for p in pages] == ["src/main.md", "src/game/actor.md", "src/game/actor_ai.md"]
+
+
+def test_an_uppercase_header_pairs_with_its_source(tmp_path: Path) -> None:
+    root = repo(tmp_path / "r", {"include/game/actor.H": ACTOR_H, "src/game/actor.c": ACTOR_C})
+    pages = build_pages(root, standalone_sources(root))
+    assert [p.sources for p in pages] == [["include/game/actor.H", "src/game/actor.c"]]
+    assert next(s for s in pages[0].symbols if s.name == "Actor").public
 
 
 def test_lib_and_sdk_folders_are_skipped(tmp_path: Path) -> None:

@@ -25,11 +25,16 @@ if TYPE_CHECKING:
 GROUP = "cakeunbake.languages"
 
 
+def _lower(suffixes: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(s.lower() for s in suffixes)
+
+
 class LanguagePlugin:
     """The base every language plugin extends. Subclasses set the class fields and implement `argv`.
 
     `name` is the key of the entry point, `title` is how reports and the matrix write the language, `suffixes` is
-    every file suffix the language owns and `headers` is the subset that holds declarations only.
+    every file suffix the language owns and `headers` is the subset that holds declarations only. Suffixes match in
+    any letter case, so `PADS.H` is a C header.
     """
 
     name = ""
@@ -38,10 +43,10 @@ class LanguagePlugin:
     headers: tuple[str, ...] = ()
 
     def owns(self, path: str) -> bool:
-        return path.endswith(self.suffixes)
+        return path.lower().endswith(_lower(self.suffixes))
 
     def is_header(self, path: str) -> bool:
-        return path.endswith(self.headers) if self.headers else False
+        return path.lower().endswith(_lower(self.headers))
 
     def argv(
         self, console: Plugin, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path]
@@ -121,9 +126,9 @@ def registry() -> tuple[LanguagePlugin, ...]:
             raise PluginError(f"the language name {lang.name} is claimed twice")
         names.add(lang.name)
         for suffix in lang.suffixes:
-            if suffix in owner:
-                raise PluginError(f"the suffix {suffix} is claimed by both {owner[suffix]} and {lang.name}")
-            owner[suffix] = lang.name
+            holder = owner.setdefault(suffix.lower(), lang.name)
+            if holder != lang.name:
+                raise PluginError(f"the suffix {suffix} is claimed by both {holder} and {lang.name}")
     return tuple(found)
 
 

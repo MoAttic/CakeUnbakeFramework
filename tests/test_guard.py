@@ -15,14 +15,16 @@ from cakeunbake.guard.cheats import (
     pad_access_hits,
     pad_struct_hits,
     raw_file_name,
+    struct_defs,
     stub_reason,
     taints,
     temp_hits,
+    type_names,
 )
 from cakeunbake.guard.lint import RULES, docblock, lint, matches_case, param_names, returns_value
 from cakeunbake.guard.phase import PhaseState, blockers, gate_lines, phases
 from cakeunbake.guard.ratchet import ratchet
-from cakeunbake.guard.source import definitions, strip
+from cakeunbake.guard.source import definitions, strip, type_definitions
 from cakeunbake.phase1.model import Symbol, Unit, write_symbols, write_units
 from cakeunbake.pipeline import dig_dir
 from cakeunbake.plugins.n64 import plugin as n64
@@ -48,6 +50,105 @@ def test_definitions_and_prototypes() -> None:
     )
     found = {(d.name, d.static, d.body) for d in definitions(code)}
     assert found == {("Helper", True, True), ("Run", False, True), ("Proto", False, False)}
+
+
+BRANCHES = {
+    "both signatures open the body": (
+        "#ifdef VERSION_B\nvoid First(int a) {\n#else\nvoid First(void) {\n#endif\n    Work();\n}\n",
+        ["First", "First"],
+    ),
+    "an elif chain opens one block": (
+        "void First(int a) {\n#if A\n    if (a) {\n#elif B\n    if (!a) {\n#else\n    while (a) {\n#endif\n"
+        "        Work();\n    }\n}\n",
+        ["First"],
+    ),
+    "nested conditionals": (
+        "void First(int a) {\n#ifndef A\n#if B\n    if (a) {\n#else\n    if (!a) {\n#endif\n#else\n    for (;;) {\n"
+        "#endif\n        Work();\n    }\n}\n",
+        ["First"],
+    ),
+    "each branch closes the body": (
+        "int First(void) {\n#ifdef A\n    return 1;\n}\n#else\n    return Work();\n}\n#endif\n",
+        ["First"],
+    ),
+    "one option wraps the block without an else": (
+        "void First(int a) {\n#ifdef A\n    if (a) {\n#endif\n        Work();\n#ifdef A\n    }\n#endif\n}\n",
+        ["First"],
+    ),
+    "only the else wraps the block": (
+        "void First(int a) {\n#ifdef A\n    a++;\n#else\n    if (a) {\n#endif\n        Work();\n"
+        "#ifndef A\n    }\n#endif\n}\n",
+        ["First"],
+    ),
+    "whole functions per branch": (
+        "#if A\nvoid First(void) {\n    Work();\n}\n#else\nvoid Second(void) {\n    Work();\n}\n#endif\n",
+        ["First", "Second"],
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", list(BRANCHES))
+def test_braces_in_alternate_preprocessor_branches_count_once(shape: str) -> None:
+    text, names = BRANCHES[shape]
+    code = strip(text + "\nvoid Last(void) {\n    Done();\n}\n")
+    found = definitions(code)
+    assert [d.name for d in found] == [*names, "Last"]
+    bodies = [code[d.start : d.end] for d in found]
+    assert all("Work();" in body and "Done();" not in body and body.endswith("}") for body in bodies[:-1])
+    assert bodies[-1] == "void Last(void) {\n    Done();\n}"
+
+
+def test_a_body_that_opens_in_one_branch_skips_the_other_branches() -> None:
+    code = "#ifdef A\nvoid First(int a) {\n#else\nvoid Other(void) {\n}\nvoid First(void) {\n#endif\n    Work();\n}\n"
+    found = {(d.name, d.params): code[d.start : d.end] for d in definitions(code)}
+    assert found["First", "int a"].endswith("    Work();\n}")
+    assert found["Other", "void"] == "void Other(void) {\n}"
+
+
+def test_type_spans_follow_alternate_preprocessor_branches() -> None:
+    text = (
+        "typedef struct Box {\n#ifdef A\n    struct {\n#else\n    union {\n#endif\n        int x;\n    } u;\n} Box;\n"
+        "typedef struct Pad {\n    char pad[4];\n} Pad;\n"
+    )
+    code = strip(text)
+    assert [t.name for t in type_definitions(code)] == ["Box", "Pad"]
+    assert [d.names for d in struct_defs(code) if d.names] == [("Box", "Box"), ("Pad", "Pad")]
+    assert [name for name, _ in type_names(text)] == ["Box", "Pad"]
+    assert [h.line for h in pad_struct_hits(text)] == [10]
+
+
+def test_lint_reads_every_function_after_a_branched_brace(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    branched = "void Start(int a) {\n#ifdef A\n    if (a) {\n#else\n    if (!a) {\n#endif\n    }\n}\n"
+    write(root, "src/game/start.c", branched + "void bad_name(void) {\n}\n", docs=False)
+    found = {(f.line, f.rule) for f in lint(load(root), n64).findings}
+    assert {(9, "naming.function"), (9, "style.javadoc")} <= found
+
+
+def test_lint_reads_uppercase_header_suffixes(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    write(root, "include/game/PADS.H", "typedef struct Pads {\n    int a;\n    char pad[4];\n} Pads;\n")
+    write(root, "include/game/Move.H", "void MoveStep(void);\nvoid MoveStop(void);\n")
+    write(root, "src/game/Move.c", "void MoveStep(void) {\n}\n", owned=False)
+    report = lint(load(root), n64)
+    found = {(f.path, f.rule): f.message for f in report.findings}
+    assert ("include/game/PADS.H", "structure.header-pad-struct") in found
+    assert "include Move.h" in found["src/game/Move.c", "header.owner-include"]
+    assert report.files == 3
+
+
+def test_lint_walks_a_directory_path(n64_tree: Tree, capsys: pytest.CaptureFixture[str]) -> None:
+    root = n64_tree.root
+    unit = write(root, "src/game/deep/bad.c", "void bad_name(void) {\n}\n")
+    write(root, "src/game/old.h", "void OldThing(void);\n")
+    write(root, "src/other/skipped.c", "void other_name(void) {\n}\n")
+    (root / "src" / "game" / "notes.txt").write_text("not source\n")
+    assert run_cli(n64_tree, "lint", str(root / "src" / "game"), str(unit)) == 1
+    out = capsys.readouterr().out
+    assert "src/game/deep/bad.c:4: naming.function" in out and "skipped.c" not in out and "notes.txt" not in out
+    assert "lint: 2 files," in out
+    (root / "src" / "empty").mkdir()
+    assert run_cli(n64_tree, "lint", str(root / "src" / "empty")) == 0
 
 
 def test_definitions_skip_asm_label_and_attribute_variables() -> None:

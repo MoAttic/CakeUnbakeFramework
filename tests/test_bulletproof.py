@@ -174,6 +174,11 @@ def test_a_source_file_in_the_root_is_stray(n64_tree: Tree) -> None:
     assert layout(n64_tree) == [("structure.root-source", "dump.c"), ("structure.root-source", "start.s")]
 
 
+def test_an_uppercase_source_file_in_the_root_is_stray(n64_tree: Tree) -> None:
+    (n64_tree.root / "DUMP.H").write_text("int x;\n")
+    assert layout(n64_tree) == [("structure.root-source", "DUMP.H")]
+
+
 def test_the_layout_names_one_folder_per_phase_artifact(n64_tree: Tree) -> None:
     (n64_tree.root / "phase2").mkdir()
     (n64_tree.root / "Stage-3").mkdir()
@@ -509,6 +514,14 @@ def test_a_cplusplus_header_suffix_is_refused_under_c23(tmp_path: Path) -> None:
     seed_quality(tmp_path)
     (tmp_path / "include" / "x.hpp").write_text("#pragma once\n")
     assert [(f.rule, f.path) for f in quality.check(tmp_path)] == [("quality.c23-header", "include/x.hpp")]
+
+
+def test_an_uppercase_header_is_read_under_c23(tmp_path: Path) -> None:
+    seed_quality(tmp_path)
+    (tmp_path / "include" / "BAD.H").write_text("#pragma once\nnamespace x {\n}\n")
+    (tmp_path / "include" / "X.HPP").write_text("#pragma once\n")
+    found = [(f.rule, f.path) for f in quality.check(tmp_path)]
+    assert found == [("quality.c23-header", "include/BAD.H:2"), ("quality.c23-header", "include/X.HPP")]
 
 
 def test_headers_are_free_when_c23_is_not_declared(tmp_path: Path) -> None:

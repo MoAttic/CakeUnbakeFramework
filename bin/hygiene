@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Refuse a tree that tracks game bytes, a binary file, a host path, a private host name or a pipe table.
+# The one binary allowed is a README image: a real PNG of at most 64 KiB under docs/assets/.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 status=0
+readme_image() {
+    [[ "$1" == docs/assets/*.png && $(wc -c < "$1") -le 65536 ]] &&
+        [[ "$(head -c 8 "$1" | od -An -tx1 | tr -d ' \n')" == 89504e470d0a1a0a ]]
+}
 files=()
 if git -c safe.directory="$PWD" rev-parse --git-dir >/dev/null 2>&1; then
     while IFS= read -r -d '' f; do files+=("$f"); done < <(git -c safe.directory="$PWD" ls-files -z --cached)
@@ -15,7 +20,7 @@ for f in "${files[@]}"; do
         *.z64|*.n64|*.v64|*.iso|*.bin|*.cue|*.chd|*.elf|*.o|*.a|*.sym|*.SYM|*.lnk|*.LNK|*.zip|*.7z|*.gz)
             echo "hygiene: $f: a dump, an object or an archive is never tracked"; status=1 ;;
     esac
-    if [[ -s "$f" ]] && ! grep -Iq . "$f"; then
+    if [[ -s "$f" ]] && ! grep -Iq . "$f" && ! readme_image "$f"; then
         echo "hygiene: $f: binary content is never tracked"; status=1
     fi
 done

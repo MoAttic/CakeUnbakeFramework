@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from cakeunbake.guard.cheats import TaintCache, clean_taints
+from cakeunbake.guard.lint import tree_cache
 from cakeunbake.guard.readme import KOFI
 from cakeunbake.guard.source import definitions, strip
 from cakeunbake.phase1.linked import read_linked
@@ -200,8 +201,8 @@ class _Lines:
 class MeasureCache:
     """What every version of one report run shares: the clean source taints and the function lines per source."""
 
-    def __init__(self, root: Path) -> None:
-        self.taints = TaintCache()
+    def __init__(self, root: Path, taints: TaintCache) -> None:
+        self.taints = taints
         self.lines = _Lines(root)
 
 
@@ -224,7 +225,7 @@ def measure(
         units = read_units(project.version_dir(version.name))
     header = plugin.header(version, program, project.title)
     head = int(header["bytes"])
-    shared = cache if cache is not None else MeasureCache(project.root)
+    shared = cache if cache is not None else MeasureCache(project.root, tree_cache(project))
     lines = shared.lines
     functions: list[list[Any]] = []
     unit_functions = []

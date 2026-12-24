@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import re
 from dataclasses import dataclass, field
 
@@ -51,10 +52,17 @@ def language(path: str) -> str:
     return title_of(path)
 
 
+def in_library(rel: str) -> bool:
+    """True for a path under `lib/`, relative to a source or include root: SDK code that keeps its own names."""
+    return "lib" in rel.replace("\\", "/").split("/")[:2]
+
+
+@functools.lru_cache(maxsize=64)
 def strip(text: str) -> str:
     """The text with every comment and the inside of every string and character literal blanked.
 
     Line breaks stay where they were, so a line number in the result is a line number in the source.
+    The last texts are kept, since each detector strips the file it reads.
     """
     out: list[str] = []
     i, n = 0, len(text)
@@ -102,7 +110,7 @@ class Definition:
 def definitions(code: str) -> list[Definition]:
     """Function definitions (with a body) and prototypes (ending in `;`) of stripped code at file scope."""
     out: list[Definition] = []
-    depth_at = _depths(code)
+    depth_at = depths(code)
     for match in _DEFINITION.finditer(code):
         name = match.group("name")
         head = match.group("head")
@@ -149,7 +157,7 @@ class TypeDefinition:
 def type_definitions(code: str) -> list[TypeDefinition]:
     """Struct, union and enum definitions (with a body) of stripped code at file scope, typedef aliases included."""
     out: list[TypeDefinition] = []
-    depth_at = _depths(code)
+    depth_at = depths(code)
     for match in _TYPE.finditer(code):
         if depth_at[match.start("kind")] != 0:
             continue
@@ -198,7 +206,7 @@ def _branch(groups: list[_Conditional], word: str, braces: tuple[bool, ...]) -> 
     return groups.pop().after() if word == "endif" else groups[-1].before
 
 
-def _depths(code: str) -> list[int]:
+def depths(code: str) -> list[int]:
     """The brace depth at every offset. The braces of `extern "C"` and `namespace` blocks add no depth.
 
     Every branch of a preprocessor conditional starts from the depth before the conditional.

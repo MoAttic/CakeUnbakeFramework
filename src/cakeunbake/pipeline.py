@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cakeunbake import host
+from cakeunbake.guard.lint import tree_cache
 from cakeunbake.phase1.load import load_program
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table
 from cakeunbake.phase1.report import MeasureCache, measure, write_reports
@@ -38,7 +39,7 @@ def run_verify(project: Project, plugin: Plugin, version: str | None = None) -> 
 
 
 def run_report(project: Project, plugin: Plugin) -> list[str]:
-    cache = MeasureCache(project.root)
+    cache = MeasureCache(project.root, tree_cache(project))
     measured = [measure(project, plugin, v, load_program(plugin, v), cache) for v in project.versions]
     return write_reports(project, plugin, measured)
 

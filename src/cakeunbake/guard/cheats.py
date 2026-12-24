@@ -2,19 +2,21 @@
 
 A matching build proves the bytes. These prove the source that made them is real C: no inline assembly, no
 assembler macros, no FAKEMATCH or NON_MATCHING side, no raw words in tracked assembly and no raw pointer offset
-casts that stand in for a struct. No `pad`, `gap`, `unk` or `reserved` arrays and no `reserved` placeholder
-fields stand in for a layout either. The same detection taints a function in the build, so a function that builds
-exact only through a cheat counts fuzzy.
+casts that stand in for a struct. No pad stands in for a layout either, whatever name it takes (`guard/fields.py`
+reads the names). The same detection taints a function in the build, so a function that builds exact only through
+a cheat counts fuzzy.
 """
 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from cakeunbake.guard.source import closing_brace, definitions, line_of, strip
+from cakeunbake.guard.fields import DIRECTIVE, STRUCT_OPEN, Readers, blank, hides_pad, members, struct_defs
+from cakeunbake.guard.source import closing_brace, definitions, in_library, line_of, strip
 
 INLINE_ASM = re.compile(r"\b(?:__asm__|__asm|asm)\b\s*(?:volatile\b|__volatile__\b)?\s*(?:goto\s*)?\(")
 FAKEMATCH = re.compile(r"\bFAKEMATCH\b")
@@ -84,10 +86,62 @@ class Hit:
     text: str
 
 
-def c_hits(text: str) -> list[Hit]:
-    """Every cheat in a C or C++ file. FAKEMATCH and NON_MATCHING are read in comments too."""
+_DEFINE = re.compile(r"[ \t]*#[ \t]*define[ \t]+(?P<name>\w+)(?P<args>\([^)]*\))?(?P<body>.*)", re.S)
+_ASM_WORD = re.compile(r"\b(?:__asm__|__asm|asm)\b")
+
+
+@dataclass(frozen=True)
+class Macro:
+    """One `#define`: its name, whether it takes arguments, and the words of its body."""
+
+    name: str
+    call: bool
+    words: frozenset[str]
+    asm: bool
+
+
+def macros(text: str) -> list[Macro]:
+    """Every macro a file defines, in any branch of its conditionals."""
+    out = []
+    for directive in DIRECTIVE.finditer(strip(text)):
+        found = _DEFINE.fullmatch(directive.group(0))
+        if found:
+            body = found.group("body")
+            out.append(
+                Macro(
+                    found.group("name"),
+                    found.group("args") is not None,
+                    frozenset(re.findall(r"\w+", body)),
+                    _ASM_WORD.search(body) is not None,
+                )
+            )
+    return out
+
+
+def macro_asm_hits(text: str, included: Sequence[Macro] = ()) -> list[Hit]:
+    """`cheat.inline-asm`: each use of a macro that expands to assembly, by itself or through another macro.
+
+    `included` is the macros of the headers the file includes. An INCLUDE_ASM stand in is counted by its own rule."""
+    known = [m for m in (*included, *macros(text)) if not INCLUDE_ASM.fullmatch(f"{m.name}(")]
+    wrapped = {m.name for m in known if m.asm}
+    while more := {m.name for m in known if m.name not in wrapped and not wrapped.isdisjoint(m.words)}:
+        wrapped |= more
+    if not wrapped:
+        return []
+    bare = {m.name for m in known if m.name in wrapped and not m.call}
+    code = DIRECTIVE.sub(blank, strip(text))
+    return [
+        Hit("cheat.inline-asm", line_of(code, m.start()), _line(text, m.start()))
+        for m in re.finditer(r"\b[A-Za-z_]\w*\b(?P<call>\s*\()?", code)
+        if (name := m.group(0).rstrip("( \t\n")) in wrapped and (m.group("call") or name in bare)
+    ]
+
+
+def c_hits(text: str, included: Sequence[Macro] = ()) -> list[Hit]:
+    """Every cheat in a C or C++ file. FAKEMATCH and NON_MATCHING are read in comments too, and assembly is read
+    through the macros of the file and of the headers it includes."""
     code = strip(text)
-    hits: list[Hit] = []
+    hits = macro_asm_hits(text, included)
     spans: list[tuple[int, int]] = []
     for rule, pattern in CHEAT_PATTERNS:
         for match in pattern.finditer(code):
@@ -183,7 +237,6 @@ def _assign(text: str, hits: list[Hit]) -> dict[str, list[str]]:
 RAW_FILE = re.compile(r"^(?:code_800|data_800|sub_)", re.I)
 DECOMPILER_TEMP = re.compile(r"\b(?:sp(?=[0-9A-F]*\d)[0-9A-F]{2,3}|temp_\w+|var_\w+|arg\d+|phi_\w+)\b")
 _PAD_MEMBER = re.compile(r"\b(?:pad|gap|unk|reserved)\w*\s*\[", re.I)
-_STRUCT_OPEN = re.compile(r"\b(?:struct|union)\b[^;{}()]*\{")
 
 
 def raw_file_name(name: str) -> bool:
@@ -201,7 +254,7 @@ def pad_struct_hits(text: str) -> list[Hit]:
     """Every inline struct or union that stands in for a layout with a `pad`, `gap`, `unk` or `reserved` array."""
     code = strip(text)
     hits: list[Hit] = []
-    for match in _STRUCT_OPEN.finditer(code):
+    for match in STRUCT_OPEN.finditer(code):
         open_at = match.end() - 1
         member = _PAD_MEMBER.search(code, open_at, closing_brace(code, open_at))
         if member:
@@ -244,53 +297,55 @@ def type_names(text: str) -> list[tuple[str, int]]:
     return sorted(seen.items(), key=lambda kv: kv[1])
 
 
-@dataclass(frozen=True)
-class StructDef:
-    """A struct or union with a body: its names (tag and typedef alias) and its span in the stripped code."""
-
-    names: tuple[str, ...]
-    start: int
-    end: int
-
-
-def struct_defs(code: str) -> list[StructDef]:
-    """Every struct and union with a body in stripped code, nested ones included, with its tag and alias."""
-    out: list[StructDef] = []
-    for match in _STRUCT_OPEN.finditer(code):
-        close = closing_brace(code, match.end() - 1)
-        names: list[str] = []
-        tag = re.match(r"(?:struct|union)\s+(\w+)", match.group(0))
-        if tag:
-            names.append(tag.group(1))
-        before = code[: match.start()]
-        stmt = before[max(before.rfind(";"), before.rfind("}"), before.rfind("{")) + 1 :]
-        end = close
-        if re.search(r"\btypedef\b", stmt):
-            alias = re.match(r"\}\s*(\w+)\s*;", code[close:])
-            if alias:
-                names.append(alias.group(1))
-                end = close + alias.end()
-        out.append(StructDef(tuple(names), match.start(), end))
-    return out
-
-
 _PAD_ARRAY = re.compile(r"\b(?:pad|gap|unk|padding|reserved)\w*\s*\[", re.I)
 _SIZEOF_PAD = re.compile(r"\[[^\]\n]*(?:-\s*sizeof\b|\bsizeof\s*\([^)\n]*\)\s*[-+])[^\]\n]*\]")
 
 
-def header_pad_hits(text: str) -> list[Hit]:
-    """`structure.header-pad-struct`: a `pad`, `gap`, `unk`, `padding` or `reserved` array, or a
-    `sizeof` arithmetic array size, inside a struct or union. A header struct names the fields it holds, so a gap is
-    a field not found yet."""
+def pad_array_hits(text: str) -> list[Hit]:
+    """The arrays of a struct whose name starts as a pad, and the ones with a `sizeof` arithmetic size."""
     code = strip(text)
     seen: dict[int, Hit] = {}
     for d in struct_defs(code):
         for pattern in (_PAD_ARRAY, _SIZEOF_PAD):
             for m in pattern.finditer(code, d.start, d.end):
-                seen.setdefault(
-                    m.start(), Hit("structure.header-pad-struct", line_of(code, m.start()), _line(code, m.start()))
-                )
+                seen.setdefault(m.start(), _header_pad(code, m.start()))
     return [seen[k] for k in sorted(seen)]
+
+
+def _header_pad(code: str, at: int) -> Hit:
+    return Hit("structure.header-pad-struct", line_of(code, at), _line(code, at))
+
+
+def header_pad_hits(text: str) -> list[Hit]:
+    """`structure.header-pad-struct`: a field of a struct or union that stands in for bytes not understood yet.
+
+    That is a `pad`, `gap`, `unk` or `reserved` array, a `sizeof` arithmetic array size, and any array or scalar whose
+    name admits it holds nothing known: `unused`, `m_Unread`, `unknown_04`, `dummy2` or `alignmentPad`. A header
+    struct names the fields it holds, so a gap is a field not found yet."""
+    code = strip(text)
+    arrays = pad_array_hits(text)
+    known = Counter(h.line for h in arrays)
+    hidden = [_header_pad(code, m.at) for m in members(code) if hides_pad(m)]
+    # An array that both read is one hit: a line keeps the larger of the two counts.
+    extra: list[Hit] = []
+    for hit in hidden:
+        if known[hit.line]:
+            known[hit.line] -= 1
+        else:
+            extra.append(hit)
+    return sorted([*arrays, *extra], key=lambda h: h.line)
+
+
+def unread_field_hits(text: str, readers: Readers) -> list[Hit]:
+    """`structure.header-pad-struct`: a byte array of a header struct that no code of the tree reads.
+
+    The original reads it no more than the tree does, so its name is a guess and it may be a pad. Its own comment
+    lists the functions that do touch those bytes, such as a whole struct copy: `@readers Player_Save, Player_Load`.
+    A field that `header_pad_hits` already reports is not reported twice."""
+    code = strip(text)
+    known = {h.line for h in header_pad_hits(text)}
+    hits = [Hit("structure.header-pad-struct", line_of(code, m.at), m.name) for m in readers.unread(text)]
+    return [h for h in hits if h.line not in known]
 
 
 _VIEW_NAME = re.compile(r"\w*View")
@@ -339,10 +394,16 @@ def placeholder_field_hits(text: str) -> list[Hit]:
 _INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*"([^"\n]+)"', re.M)
 
 
-def _tainted_structs(text: str) -> dict[str, list[str]]:
-    """The struct and typedef names of a header with the rules of the hits inside each struct."""
+def _tainted_structs(text: str, library: bool, readers: Readers | None) -> dict[str, list[str]]:
+    """The struct and typedef names of a header with the rules of the hits inside each struct.
+
+    A library header keeps the field names its SDK gave it, so only its pad arrays are read. Without `readers` the
+    header is judged by itself, and no field is called unread."""
     code = strip(text)
-    hits = [*header_pad_hits(text), *view_struct_hits(text, True), *placeholder_field_hits(text), *machine_hits(text)]
+    pads = pad_array_hits(text) if library else header_pad_hits(text)
+    if readers is not None and not library:
+        pads += unread_field_hits(text, readers)
+    hits = [*pads, *view_struct_hits(text, True), *placeholder_field_hits(text), *machine_hits(text)]
     out: dict[str, list[str]] = {}
     for d in struct_defs(code):
         first, last = line_of(code, d.start), line_of(code, d.end)
@@ -356,13 +417,24 @@ def _tainted_structs(text: str) -> dict[str, list[str]]:
 _IDENT = re.compile(r"\w+")
 
 
+@dataclass(frozen=True)
+class HeaderFacts:
+    """What a source takes from a header: its tainted structs and its macros."""
+
+    structs: dict[str, list[str]]
+    macros: tuple[Macro, ...]
+
+
 @dataclass
 class TaintCache:
-    """What `clean_taints` reads once and reuses: the direct includes of each file, the tainted structs of each
-    header and the finished result of each source. A cache is valid while the files on disk do not change."""
+    """What `clean_taints` reads once and reuses: the direct includes of each file, the tainted structs and
+    macros of each header and the finished result of each source. A cache is valid while the files on disk do not
+    change. `readers` is what the whole tree reads: without it no field is called unread."""
+
+    readers: Readers | None = None
 
     includes: dict[tuple[Path, Path, tuple[Path, ...]], tuple[Path, ...]] = field(default_factory=dict)
-    structs: dict[Path, dict[str, list[str]]] = field(default_factory=dict)
+    headers: dict[tuple[Path, tuple[Path, ...]], HeaderFacts] = field(default_factory=dict)
     sources: dict[tuple[Path, str, tuple[Path, ...]], dict[str, list[str]]] = field(default_factory=dict)
 
 
@@ -404,13 +476,40 @@ def _referenced_headers(
     return found
 
 
-def _header_structs(header: Path, cache: TaintCache | None) -> dict[str, list[str]]:
-    if cache is not None and header in cache.structs:
-        return cache.structs[header]
-    out = _tainted_structs(header.read_text(encoding="utf-8", errors="replace"))
+def _header_facts(header: Path, roots: Sequence[Path], cache: TaintCache | None) -> HeaderFacts:
+    key = (header, tuple(roots))
+    if cache is not None and key in cache.headers:
+        return cache.headers[key]
+    library = any(in_library(header.relative_to(r).as_posix()) for r in roots if header.is_relative_to(r))
+    readers = cache.readers if cache is not None else None
+    text = header.read_text(encoding="utf-8", errors="replace")
+    out = HeaderFacts(_tainted_structs(text, library, readers), tuple(macros(text)))
     if cache is not None:
-        cache.structs[header] = out
+        cache.headers[key] = out
     return out
+
+
+def included_macros(root: Path, source: Path, include_dirs: Sequence[Path], cache: TaintCache) -> list[Macro]:
+    """The macros of every header a file includes by quoted path, through their own includes too."""
+    headers = _referenced_headers(root, source, include_dirs, cache)
+    return [m for h in headers for m in _header_facts(h, include_dirs, cache).macros]
+
+
+def _follow_inlined(code: str, out: dict[str, list[str]]) -> None:
+    """Give each function the cheats of the `inline` helpers of its file that it names, through other helpers too.
+
+    The compiler puts such a body inside its caller, so the caller's bytes are only as real as the helper's."""
+    bodies = [(d, set(_IDENT.findall(code[d.start : d.end])) - {d.name}) for d in definitions(code) if d.body]
+    inlined = {d.name for d, _ in bodies if re.search(r"\b(?:__)?inline(?:__)?\b", d.header_text)}
+    grew = bool(inlined)
+    while grew:
+        grew = False
+        for d, words in bodies:
+            for helper in sorted(words & inlined):
+                gained = [r for r in out.get(helper, []) if r.startswith("cheat.") and r not in out.get(d.name, [])]
+                if gained:
+                    out.setdefault(d.name, []).extend(gained)
+                    grew = True
 
 
 def clean_taints(
@@ -418,13 +517,13 @@ def clean_taints(
 ) -> dict[str, list[str]]:
     """The functions of a C file that are not clean source, with the rules that dirty each one.
 
-    A function is dirty when its body holds a cheat, a decompiler temporary, a machine name, a pad access, a local
-    pad struct, a View type reference or a placeholder field, or when it names a repo struct that is itself dirty:
-    a View struct, a struct with a pad array or a struct with a placeholder field. A build that matches the bytes of
-    a dirty function counts it fuzzy.
+    A function is dirty when its body holds a cheat (written out, or through a macro or an inline helper), a
+    decompiler temporary, a machine name, a pad access, a local pad struct, a View type reference or a placeholder
+    field. It is dirty too when it names a repo struct that is itself dirty: a View struct, a struct with a pad or
+    a struct with a placeholder field. A build that matches the bytes of a dirty function counts it fuzzy.
 
     With a `cache` the headers, their tainted structs and each source's result are computed once and reused. The
-    result is the same with or without one.
+    result is the same with or without one, except that only a cache with `readers` can find an unread field.
     """
     path = project_root / source_path
     if not source_path or not path.is_file():
@@ -434,10 +533,11 @@ def clean_taints(
     if cache is not None and key in cache.sources:
         return {name: list(rules) for name, rules in cache.sources[key].items()}
     text = path.read_text(encoding="utf-8", errors="replace")
+    facts = [_header_facts(h, roots, cache) for h in _referenced_headers(project_root, path, roots, cache)]
     out = _assign(
         text,
         [
-            *c_hits(text),
+            *c_hits(text, [m for f in facts for m in f.macros]),
             *machine_hits(text),
             *temp_hits(text),
             *pad_access_hits(text),
@@ -446,9 +546,10 @@ def clean_taints(
             *placeholder_field_hits(text),
         ],
     )
+    _follow_inlined(strip(text), out)
     dirty: dict[str, list[str]] = {}
-    for header in _referenced_headers(project_root, path, roots, cache):
-        for name, rules in _header_structs(header, cache).items():
+    for fact in facts:
+        for name, rules in fact.structs.items():
             dirty.setdefault(name, rules)
     if dirty:
         code = strip(text)

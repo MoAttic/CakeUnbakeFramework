@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
 
 from cakeunbake.guard import cheats
 from cakeunbake.guard.cheats import TaintCache, clean_taints
+from cakeunbake.guard.fields import Readers
 from cakeunbake.phase1.report import MeasureCache
 
 DIRTY_H = "typedef struct Padded {\n    u8 pad[8];\n} Padded;\ntypedef struct View {\n    s32 x;\n} View;\n"
@@ -96,9 +98,9 @@ def test_tainted_structs_parse_once_per_header_across_sources(tmp_path: Path, mo
     calls: list[int] = []
     original = cheats._tainted_structs
 
-    def counting(text: str) -> dict[str, list[str]]:
+    def counting(text: str, library: bool, readers: Readers | None) -> dict[str, list[str]]:
         calls.append(1)
-        return original(text)
+        return original(text, library, readers)
 
     monkeypatch.setattr(cheats, "_tainted_structs", counting)
     cache = TaintCache()
@@ -112,9 +114,9 @@ def test_a_source_result_is_computed_once(tmp_path: Path, monkeypatch: pytest.Mo
     calls: list[int] = []
     original = cheats.c_hits
 
-    def counting(text: str) -> list[cheats.Hit]:
+    def counting(text: str, included: Sequence[cheats.Macro] = ()) -> list[cheats.Hit]:
         calls.append(1)
-        return original(text)
+        return original(text, included)
 
     monkeypatch.setattr(cheats, "c_hits", counting)
     cache = TaintCache()
@@ -124,6 +126,7 @@ def test_a_source_result_is_computed_once(tmp_path: Path, monkeypatch: pytest.Mo
 
 
 def test_measure_cache_holds_one_taint_cache_and_one_line_reader(tmp_path: Path) -> None:
-    cache = MeasureCache(tmp_path)
-    assert isinstance(cache.taints, TaintCache)
+    taints = TaintCache()
+    cache = MeasureCache(tmp_path, taints)
+    assert cache.taints is taints
     assert cache.lines.root == tmp_path

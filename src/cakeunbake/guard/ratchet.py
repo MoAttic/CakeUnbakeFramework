@@ -20,8 +20,8 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 
-from cakeunbake.guard.cheats import type_names
-from cakeunbake.guard.lint import FileScan, Finding, is_library_path, scan_file, tracked_sources
+from cakeunbake.guard.cheats import TaintCache, type_names
+from cakeunbake.guard.lint import FileScan, Finding, is_library_path, scan_file, tracked_sources, tree_cache
 from cakeunbake.guard.source import line_of
 from cakeunbake.language import is_header
 from cakeunbake.plugin import Plugin
@@ -89,10 +89,16 @@ def type_homes(project: Project) -> dict[str, set[str]]:
 
 
 def smells(
-    project: Project, plugin: Plugin, rel: str, text: str, library: bool, homes: dict[str, set[str]] | None = None
+    project: Project,
+    plugin: Plugin,
+    rel: str,
+    text: str,
+    library: bool,
+    cache: TaintCache,
+    homes: dict[str, set[str]] | None = None,
 ) -> list[tuple[str, Finding]]:
     """Every per-file smell of a file text with its scope: a function name or `<file>`."""
-    scan = scan_file(project, plugin, rel, text, library)
+    scan = scan_file(project, plugin, rel, text, library, cache)
     found = list(scan.findings)
     for name, line in scan.types:
         elsewhere = sorted((homes or {}).get(name, set()) - {rel})
@@ -109,8 +115,10 @@ def smells(
     return out
 
 
-def _spans(project: Project, plugin: Plugin, rel: str, text: str, library: bool) -> list[tuple[str, int, int]]:
-    return _scopes(scan_file(project, plugin, rel, text, library))
+def _spans(
+    project: Project, plugin: Plugin, rel: str, text: str, library: bool, cache: TaintCache
+) -> list[tuple[str, int, int]]:
+    return _scopes(scan_file(project, plugin, rel, text, library, cache))
 
 
 def ratchet(project: Project, plugin: Plugin, ref: str) -> list[Finding]:
@@ -118,6 +126,7 @@ def ratchet(project: Project, plugin: Plugin, ref: str) -> list[Finding]:
     changes = changed_lines(project.root, ref)
     sources = {os.path.relpath(p, project.root): p for p in tracked_sources(project)}
     homes = type_homes(project)
+    cache = tree_cache(project)
     failures: list[Finding] = []
     for rel, ranges in sorted(changes.items()):
         path = sources.get(rel)
@@ -126,13 +135,13 @@ def ratchet(project: Project, plugin: Plugin, ref: str) -> list[Finding]:
         library = is_library_path(project, path)
         text = path.read_text(encoding="utf-8", errors="replace")
         old_text = None if ranges is None else _git(project.root, "show", f"{ref}:./{rel}", check=False)
-        new = smells(project, plugin, rel, text, library, homes)
+        new = smells(project, plugin, rel, text, library, cache, homes)
         old = (
-            Counter((scope, f.rule) for scope, f in smells(project, plugin, rel, old_text, library, homes))
+            Counter((scope, f.rule) for scope, f in smells(project, plugin, rel, old_text, library, cache, homes))
             if old_text
             else Counter()
         )
-        touched = _touched(_spans(project, plugin, rel, text, library), ranges)
+        touched = _touched(_spans(project, plugin, rel, text, library, cache), ranges)
         now: Counter[tuple[str, str]] = Counter()
         first: dict[tuple[str, str], Finding] = {}
         for scope, finding in new:

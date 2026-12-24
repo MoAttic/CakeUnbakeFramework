@@ -7,8 +7,9 @@ Rules, by family:
 - budget: `[guard.budget]` may also name a rule below, such as `"style.javadoc" = 120`. While its findings
   number no more than the budget they are listed and do not fail, and above it every one is an error. A cheat rule,
   `style.machine-name` and `structure.stub-file` are unwaivable: a budget above zero for them is refused.
-- cheat: inline assembly, assembler macros, FAKEMATCH, NON_MATCHING, raw words and `.incbin` in tracked assembly,
-  raw pointer offset casts, byte array indexing (`((u8 *)p)[0x10]`), raw hex address casts (`*(s32 *)0x80001234`)
+- cheat: inline assembly, written out or through a macro of the file or of a header it includes, assembler
+  macros, FAKEMATCH, NON_MATCHING, raw words and `.incbin` in tracked assembly, raw pointer offset casts, byte array
+  indexing (`((u8 *)p)[0x10]`), raw hex address casts (`*(s32 *)0x80001234`)
   and void or byte pointer arithmetic.
 - structure: `structure.stub-file` for a C, C++ or header file with fewer than two lines of code.
 - machine names: `style.machine-name` for Ghidra and m2c names (`uVar1`, `local_20`, `param_1`, `unaff_`,
@@ -26,11 +27,14 @@ Rules, by family:
   `style.pad-access` for any `.pad`, `->pad`, `.gap` or `->gap` field
   use, so a header splits a pad into real fields without breaking a caller.
 - clean: `structure.view-struct` for a struct or typedef named `...View` that wraps offsets and for a View type in a
-  C function, `structure.header-pad-struct` for a `pad`, `gap`, `unk`, `padding` or `reserved` array or `sizeof`
-  arithmetic size in a header struct, and `naming.placeholder-field` for `value0`, `field_0x10`, `unk4`,
-  `reserved0`, `reserved_0x10` and `reserved0c` style fields and raw
-  scalar `__builtin_memcpy` type puns. These three take a budget, so a legacy tree ratchets them down. The build
-  reads the same detectors: a function that builds exact but is dirty counts fuzzy.
+  C function, `structure.header-pad-struct` for a header struct field that hides a pad (an array or scalar
+  named `pad`, `gap`, `unk`, `unknown`, `unused`, `unread`, `reserved`, `dummy`, `spacer` or `filler`, behind any
+  prefix such as `m_`), for a `sizeof` arithmetic size, and for a byte array that no code reads once the tree is all
+  source, unless its comment lists what touches it (`@readers Player_Save`), and
+  `naming.placeholder-field` for `value0`, `field_0x10`, `unk4`, `reserved0`, `reserved_0x10` and
+  `reserved0c` style fields and raw scalar `__builtin_memcpy` type puns. These three take a budget, so a
+  legacy tree ratchets them down. The build reads the same detectors: a function that builds exact but is dirty
+  counts fuzzy.
 
 Units under `lib/` hold SDK code and keep their own names, so the case rules leave them alone.
 The ratchet in `guard/ratchet.py` reads the same per-file scan, so a touched function is judged by these rules.
@@ -48,9 +52,11 @@ from typing import Any
 from cakeunbake.dig.proposal import CASES
 from cakeunbake.guard.cheats import (
     INCLUDE_ASM,
+    TaintCache,
     asm_hits,
     c_hits,
     header_pad_hits,
+    included_macros,
     machine_hits,
     pad_access_hits,
     pad_struct_hits,
@@ -59,9 +65,11 @@ from cakeunbake.guard.cheats import (
     stub_reason,
     temp_hits,
     type_names,
+    unread_field_hits,
     view_struct_hits,
 )
-from cakeunbake.guard.source import Definition, definitions, language, line_of, strip
+from cakeunbake.guard.fields import Readers
+from cakeunbake.guard.source import Definition, definitions, in_library, language, line_of, strip
 from cakeunbake.language import header_suffixes, is_header
 from cakeunbake.plugin import Plugin
 from cakeunbake.project import Project, ProjectError
@@ -206,14 +214,19 @@ def named_sources(paths: list[Path]) -> list[Path]:
     return list(dict.fromkeys(p for path in paths for p in (_sources_under(path) if path.is_dir() else [path])))
 
 
-def _is_library(rel: str) -> bool:
-    parts = rel.replace("\\", "/").split("/")
-    return "lib" in parts[:2]
+def tree_cache(project: Project) -> TaintCache:
+    """What the files of a tree tell each other: includes, macros, and what the tracked source reads.
+
+    What it reads holds once every version is mapped with no unmapped unit left:
+    until then a reader may be a function that is not written yet."""
+    maps = [project.version_dir(v.name) / "units.tsv" for v in project.versions]
+    complete = bool(maps) and all(m.is_file() and "unmapped/" not in m.read_text(encoding="utf-8") for m in maps)
+    return TaintCache(Readers(tracked_sources(project), complete))
 
 
 def is_library_path(project: Project, path: Path) -> bool:
     roots = [r for r in (project.src, *project.include) if path.is_relative_to(r)]
-    return bool(roots) and _is_library(os.path.relpath(path, roots[0]))
+    return bool(roots) and in_library(os.path.relpath(path, roots[0]))
 
 
 def _placeholder_name(name: str) -> bool:
@@ -232,8 +245,9 @@ class FileScan:
     types: list[tuple[str, int]] = field(default_factory=list)
 
 
-def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bool) -> FileScan:
-    """Every rule that needs only this file. The cross file header rules are left to `lint`."""
+def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bool, cache: TaintCache) -> FileScan:
+    """Every rule that judges this file alone, plus the macros its headers give it and the fields that no
+    code of the tree reads. The cross file header rules are left to `lint`."""
     name = os.path.basename(rel)
     scan = FileScan()
     stem = os.path.splitext(name)[0]
@@ -250,7 +264,9 @@ def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bo
     for prefix, pattern in PLACEHOLDERS.items():
         scan.placeholders += [(prefix, line_of(code, m.start())) for m in pattern.finditer(code)]
     scan.placeholders += [("INCLUDE_ASM", line_of(code, m.start())) for m in INCLUDE_ASM.finditer(code)]
-    scan.findings += [Finding(rel, h.line, h.rule, h.text) for h in c_hits(text)]
+    path = project.root / rel
+    given = included_macros(project.root, path, project.include, cache) if path.is_file() else []
+    scan.findings += [Finding(rel, h.line, h.rule, h.text) for h in c_hits(text, given)]
     scan.findings += [
         Finding(rel, h.line, h.rule, f"{h.text} is a machine generated name, name what it holds")
         for h in machine_hits(text)
@@ -271,8 +287,17 @@ def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bo
     if scan.is_header and not library:
         scan.types = type_names(text)
         scan.findings += [
-            Finding(rel, h.line, h.rule, f"a pad array stands in for fields not found yet: {h.text}")
+            Finding(rel, h.line, h.rule, f"a pad stands in for fields not found yet: {h.text}")
             for h in header_pad_hits(text)
+        ]
+        scan.findings += [
+            Finding(
+                rel,
+                h.line,
+                h.rule,
+                f"no code reads {h.text}: split it into real fields, or list the functions that touch it as @readers",
+            )
+            for h in (unread_field_hits(text, cache.readers) if cache.readers is not None else [])
         ]
     scan.findings += [
         Finding(rel, h.line, h.rule, f"{h.text} is a decompiler temporary, name what it holds") for h in temp_hits(text)
@@ -465,10 +490,11 @@ def lint(project: Project, plugin: Plugin, paths: list[Path] | None = None) -> L
     defined: dict[str, tuple[str, int, bool]] = {}
     calls: dict[str, set[str]] = {}
     homes: dict[str, list[tuple[str, int]]] = {}
+    cache = tree_cache(project)
     for path in files:
         rel = os.path.relpath(path, project.root)
         text = path.read_text(encoding="utf-8", errors="replace")
-        scan = scan_file(project, plugin, rel, text, is_library_path(project, path))
+        scan = scan_file(project, plugin, rel, text, is_library_path(project, path), cache)
         report.findings += scan.findings
         reason = stub_reason(text) if language(path.name) != "ASM" else ""
         if reason:

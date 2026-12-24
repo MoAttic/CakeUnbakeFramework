@@ -50,13 +50,23 @@ The side by side comparison covers rendered graphics and GUI only.
 
 ## 7. Deterministic RNG seeding
 
-Every port routes randomness through one seedable seam, `motech_rng`, with its seed in the `g_rngSeed` cvar. Settings and the console both set it.
+Every port routes randomness through `motech_rng`. Its seed is the `g_rngSeed` cvar, which Settings and the console both set. A value of 0 draws boot entropy and any other value pins the run. The GameMod `reseed` hook is mandatory, so boot refuses a game without it.
 
-- **Seed values:** 0 draws boot entropy. A non zero value pins a deterministic seed.
-- **Independent streams:** Gameplay draws from its own stream, apart from cosmetic and UI draws, so an added effect or menu animation never shifts a gameplay result.
-- **Snapshot and restore:** The state of every stream can be saved and restored, so a scenario restarts from the same point.
-- **Display Hz independence:** Draw from fixed simulation ticks and game events, never from rendered frames. With a pinned seed and the same inputs, a scenario or quick gameplay demo reproduces identically on every run at any display Hz.
-- **Authentic odds:** Keep the original generator math wherever players can feel its results.
+Each draw belongs to one of two layers. A draw that a fixed tick reaches is Shared. A draw that only a displayed frame reaches is Local.
+
+- **Shared:** Everything the simulation decides. One `MoTechSharedRandom` record lives in the simulation state. `reseed` starts it and each fixed tick advances it once. Client, UI and renderer code never includes `motech/shared_random.h`.
+- **Local:** Everything one screen draws, such as particles, flicker and menu effects. Each client or UI module keeps its own `MoTechRng`, seeded from the run seed and the `motech_rng_key` of its label. It is never saved with the match.
+
+Shared draws take two forms.
+
+- **Keyed:** For code that a predicted input command can reach. The key is the seed, a step, an entity and a tag, with one tag per call site. World code passes the current step and predicted participant code passes its input command number. A client, the host and a replayed tick get the same numbers in any call order.
+- **Authority:** For code that only the host runs, such as bot decisions. It is one plain sequence. Neither a client nor a replay of predicted commands draws from it.
+
+These rules hold for both layers.
+
+- **Snapshot and restore:** A save, packet or state hash carries the Shared record as the 24 bytes of `motech_shared_random_write`, and `motech_shared_random_read` restores it. Local state never enters a snapshot.
+- **Display Hz independence:** With a pinned seed and the same inputs, a scenario or quick gameplay demo reproduces every Shared draw at any display Hz.
+- **Authentic odds:** Keep the odds and ranges of the original at every draw site and express them with the `motech_rng` helpers. The original generator formula does not carry over. A console generator lives only in a replay importer.
 
 ## 8. Behavior parity gives refactor confidence
 

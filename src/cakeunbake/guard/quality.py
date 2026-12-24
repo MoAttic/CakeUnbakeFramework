@@ -1,4 +1,4 @@
-"""Build and test quality for a C or C++ port repository.
+"""Build and test quality for a C or C++ port or library repository.
 
 Rules, each with a finding id:
 
@@ -150,7 +150,7 @@ def header_findings(root: Path, files: list[Path]) -> list[Finding]:
 
 
 def check(root: Path) -> list[Finding]:
-    """Check a port repository against the build and test quality rules.
+    """Check a port or a library repository against the build and test quality rules.
 
     @param root the repository folder
     @return one finding per broken rule, empty when every rule holds

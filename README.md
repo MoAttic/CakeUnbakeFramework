@@ -32,7 +32,7 @@ CakeUnbakeFramework is a decompilation framework with N64 and PS2 plugins. It is
 pip install git+https://github.com/MoAttic/CakeUnbakeFramework
 ```
 
-Run these inside a decomp or port repository:
+Run these inside a decomp, port or library repository:
 
 ```sh
 cakeunbake check

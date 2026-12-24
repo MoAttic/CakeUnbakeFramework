@@ -535,17 +535,17 @@ def test_headers_are_free_when_c23_is_not_declared(tmp_path: Path) -> None:
 
 
 def test_traits_are_read_from_the_files(tmp_path: Path, n64_tree: Tree) -> None:
-    assert umbrella.detect(tmp_path) == umbrella.Traits(decomp=False, port=False)
+    assert umbrella.detect(tmp_path) == umbrella.Traits(decomp=False, port=False, library=False)
     (tmp_path / "CMakeLists.txt").write_text("project(x)\n")
-    assert umbrella.detect(tmp_path) == umbrella.Traits(decomp=False, port=True)
-    assert umbrella.detect(n64_tree.root) == umbrella.Traits(decomp=True, port=False)
+    assert umbrella.detect(tmp_path) == umbrella.Traits(decomp=False, port=True, library=False)
+    assert umbrella.detect(n64_tree.root) == umbrella.Traits(decomp=True, port=False, library=False)
 
 
 def test_a_plain_tree_runs_hygiene_and_names_every_skip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     (tmp_path / "README.md").write_text("# x\n")
     assert main(["--project", str(tmp_path), "check"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == "check: decomp no, port no"
+    assert out[0] == "check: decomp no, port no, library no"
     assert "hygiene: 0 findings" in out
     assert [line.split(":")[0] for line in out if "skipped" in line] == [
         "lint",
@@ -565,7 +565,7 @@ def test_a_port_tree_runs_the_port_guards(tmp_path: Path, capsys: pytest.Capture
     (tmp_path / "tool.py").write_text("x = 1\n")
     assert main(["--project", str(tmp_path), "check"]) == 1
     out = capsys.readouterr().out
-    assert "check: decomp no, port yes" in out
+    assert "check: decomp no, port yes, library no" in out
     assert "tool.py: hygiene.stray-language: a .py file" in out
     for name in ("release", "quality", "cache", "wiki", "spec"):
         assert f"\n{name}: " in out
@@ -578,7 +578,7 @@ def test_a_decomp_tree_runs_lint_and_the_phase_structure(n64_tree: Tree, capsys:
     write(n64_tree.root, "src/game/stub.c", "void Stub(void) { }\n", pad=False)
     assert main(["--project", str(n64_tree.root), "check"]) == 1
     out = capsys.readouterr().out
-    assert "check: decomp yes, port no" in out
+    assert "check: decomp yes, port no, library no" in out
     assert "structure.root-source: a source file is never dumped in the root" in out
     assert "structure.stub-file" in out
     assert "hygiene.rom" in out

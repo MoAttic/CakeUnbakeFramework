@@ -4,16 +4,22 @@ Traits, read from the files:
 
 - decomp: `cakeunbake.toml` exists. Runs lint, the phase structure and claim rules, and the
   canonical README rules.
-- port: a `CMakeLists.txt` sits in the root. Runs release, quality, cache and the scripting language rule.
+- library: the root `CMakeLists.txt` declares a library target named after its `project()`, `include/<target>/` holds
+  its public headers, and no executable target has that name. Runs quality, the scripting language rule and the wiki
+  rules. The rules of a game port (release, cache, spec and the ROM anatomy pages) are named as skipped.
+- port: any other `CMakeLists.txt` in the root. Runs release, quality, cache and the scripting language rule.
 - decomp or port: the wiki rules, and the spec rules (fresh generated handbook, `@behavior` on every public function
   and struct).
 - every repository: hygiene.
+
+A decomp is never a library, and a library is never a port.
 
 A guard that does not apply is named as skipped with its reason, so nothing passes by silence.
 """
 
 from __future__ import annotations
 
+import re
 import stat
 import subprocess
 import sys
@@ -26,15 +32,27 @@ from cakeunbake.guard import cache, hygiene, quality, readme, release, spec, wik
 from cakeunbake.guard.cache import Finding
 from cakeunbake.guard.lint import lint
 from cakeunbake.guard.phase import phases, structure_findings
+from cakeunbake.language import is_header
 from cakeunbake.project import FILE_NAME, ProjectError, load
 
 HOOK_MARKER = "# cakeunbake pre-push hook"
+CMAKE_FILE = "CMakeLists.txt"
+CMAKE_COMMENT = re.compile(r"#\[(=*)\[.*?\]\1\]|#[^\n]*", re.S)
+CMAKE_PROJECT = re.compile(r"\bproject\s*\(\s*\"?([\w.+-]+)", re.I)
+CMAKE_TARGET = re.compile(r"\badd_(library|executable)\s*\(\s*\"?([^\s\")]+)\"?([^)]*)\)", re.I)
+UNLINKED_KINDS = frozenset({"IMPORTED", "MODULE"})
+"""An imported library is built elsewhere and a module is loaded at run time, so neither is what a project ships."""
+NOT_A_DECOMP = f"no {FILE_NAME}, not a decomp repository"
+NOT_A_PORT = f"no root {CMAKE_FILE}, not a port repository"
+NEITHER = "neither a decomp nor a port repository"
+LIBRARY = "a library repository, not a game port"
 
 
 @dataclass(frozen=True)
 class Traits:
     decomp: bool
     port: bool
+    library: bool
 
 
 @dataclass
@@ -50,8 +68,33 @@ class Outcome:
 
 
 def detect(root: Path) -> Traits:
-    """What a repository is: a decomp when it has cakeunbake.toml, a port when it has a root CMakeLists.txt."""
-    return Traits(decomp=(root / FILE_NAME).is_file(), port=(root / "CMakeLists.txt").is_file())
+    """What a repository is: a decomp by its cakeunbake.toml, a library or a port by its root CMakeLists.txt."""
+    decomp = (root / FILE_NAME).is_file()
+    cmake = (root / CMAKE_FILE).is_file()
+    library = cmake and not decomp and _is_library(root)
+    return Traits(decomp=decomp, port=cmake and not library, library=library)
+
+
+def _is_library(root: Path) -> bool:
+    """True when the root CMake file ships its project as a library with public headers, and not as a program."""
+    text = CMAKE_COMMENT.sub("", (root / CMAKE_FILE).read_text(encoding="utf-8", errors="replace"))
+    project = CMAKE_PROJECT.search(text)
+    if project is None:
+        return False
+    name = project.group(1).lower()
+    kinds = {
+        kind.lower()
+        for kind, target, rest in CMAKE_TARGET.findall(text.replace("${PROJECT_NAME}", project.group(1)))
+        if target.lower() == name and not UNLINKED_KINDS & set(rest.split())
+    }
+    return kinds == {"library"} and _has_public_headers(root / "include", name)
+
+
+def _has_public_headers(include: Path, name: str) -> bool:
+    if not include.is_dir():
+        return False
+    folders = [p for p in include.iterdir() if p.is_dir() and p.name.lower() == name]
+    return any(p.is_file() and is_header(p.name) for folder in folders for p in folder.rglob("*"))
 
 
 def _map_link(root: Path, traits: Traits) -> str:
@@ -82,24 +125,26 @@ def _structure(root: Path) -> list[Finding]:
 def run(root: Path) -> list[Outcome]:
     """Every guard that applies to a repository, in a fixed order."""
     traits = detect(root)
+    native = traits.port or traits.library
+    not_a_port = LIBRARY if traits.library else NOT_A_PORT
     plan: list[tuple[str, bool, str, Callable[[], list[Finding]]]] = [
-        ("hygiene", True, "", lambda: hygiene.check(root, port=traits.port and not traits.decomp)),
-        ("lint", traits.decomp, f"no {FILE_NAME}, not a decomp repository", lambda: _lint(root)),
-        ("phase", traits.decomp, f"no {FILE_NAME}, not a decomp repository", lambda: _structure(root)),
-        ("readme", traits.decomp, f"no {FILE_NAME}, not a decomp repository", lambda: readme.check(root)),
-        ("release", traits.port, "no root CMakeLists.txt, not a port repository", lambda: release.check(root)),
-        ("quality", traits.port, "no root CMakeLists.txt, not a port repository", lambda: quality.check(root)),
-        ("cache", traits.port, "no root CMakeLists.txt, not a port repository", lambda: cache.check(root)),
+        ("hygiene", True, "", lambda: hygiene.check(root, port=native and not traits.decomp)),
+        ("lint", traits.decomp, NOT_A_DECOMP, lambda: _lint(root)),
+        ("phase", traits.decomp, NOT_A_DECOMP, lambda: _structure(root)),
+        ("readme", traits.decomp, NOT_A_DECOMP, lambda: readme.check(root)),
+        ("release", traits.port, not_a_port, lambda: release.check(root)),
+        ("quality", native, NOT_A_PORT, lambda: quality.check(root)),
+        ("cache", traits.port, not_a_port, lambda: cache.check(root)),
         (
             "wiki",
-            traits.decomp or traits.port,
-            "neither a decomp nor a port repository",
-            lambda: wiki.check(root, _map_link(root, traits)),
+            traits.decomp or native,
+            NEITHER,
+            lambda: wiki.check(root, _map_link(root, traits), anatomy=not traits.library),
         ),
         (
             "spec",
             traits.decomp or traits.port,
-            "neither a decomp nor a port repository",
+            LIBRARY if traits.library else NEITHER,
             lambda: spec.check(
                 root, _spec_sources(root, traits), overview=spec.overview_of(load(root)) if traits.decomp else None
             ),
@@ -108,6 +153,8 @@ def run(root: Path) -> list[Outcome]:
     out: list[Outcome] = []
     for name, applies, why, guard in plan:
         out.append(Outcome(name, guard()) if applies else Outcome(name, skipped=why))
+        if name == "wiki" and traits.library:
+            out.append(Outcome("wiki.anatomy", skipped=LIBRARY))
     return out
 
 
@@ -115,7 +162,8 @@ def report(root: Path) -> tuple[list[str], int]:
     """The lines to print and the exit code: 1 when any guard that ran found anything."""
     traits = detect(root)
     outcomes = run(root)
-    lines = [f"check: decomp {'yes' if traits.decomp else 'no'}, port {'yes' if traits.port else 'no'}"]
+    named = (("decomp", traits.decomp), ("port", traits.port), ("library", traits.library))
+    lines = ["check: " + ", ".join(f"{name} {'yes' if held else 'no'}" for name, held in named)]
     for outcome in outcomes:
         lines += outcome.lines()
     total = sum(len(o.findings) for o in outcomes)

@@ -10,8 +10,8 @@ Rules, each with a finding id:
   text file or in a commit message. No waiver exists, and no configuration turns the rule off.
 - hygiene.ai-trailer: no commit carries an AI attribution trailer.
 - hygiene.commit-format: each commit is one `type(scope): subject` line of at most 100 characters, with no body.
-- hygiene.stray-language: a C or C++ port repository holds no Python, JavaScript, Ruby, Perl, Lua, PHP, PowerShell
-  or batch file. Shell and CMake stay.
+- hygiene.stray-language: a C or C++ port or library repository holds no Python, JavaScript, Ruby, Perl, Lua, PHP,
+  PowerShell or batch file. Shell and CMake stay.
 
 Commits are read from `origin/main..HEAD`, else `main..HEAD`, else the last commit alone.
 """
@@ -140,10 +140,12 @@ def _self_description(rel: str) -> bool:
 
 
 def script_findings(root: Path, files: list[Path]) -> list[Finding]:
-    """`hygiene.stray-language`: scripting language files in a C or C++ port repository."""
+    """`hygiene.stray-language`: scripting language files in a C or C++ port or library repository."""
     return [
         Finding(
-            "hygiene.stray-language", _rel(root, p), f"a {p.suffix} file has no place in a C or C++ port repository"
+            "hygiene.stray-language",
+            _rel(root, p),
+            f"a {p.suffix} file has no place in a C or C++ port or library repository",
         )
         for p in files
         if p.suffix.lower() in SCRIPT_SUFFIXES
@@ -197,7 +199,7 @@ def check(root: Path, port: bool = False) -> list[Finding]:
     """Check a tree and its commits.
 
     @param root the repository folder
-    @param port true for a C or C++ port repository, which also refuses scripting language files
+    @param port true for a C or C++ port or library repository, which also refuses scripting language files
     @return one finding per broken rule, empty when every rule holds
     """
     files = tracked_files(root)

@@ -1,4 +1,4 @@
-"""Wiki guardrails for a decomp or a port repository.
+"""Wiki guardrails for a decomp, a port or a library repository.
 
 Rules, each with a finding id:
 
@@ -12,7 +12,7 @@ Rules, each with a finding id:
   an inline link to the map, `[![Overview](overview-<version>.svg)](<map_link>)`, or the same as an `<a><img></a>`.
 - wiki.sidebar: `_Sidebar.md` is tracked. `Home.md`, `_Sidebar.md` and `Meta.md` are the three required pages.
 - wiki.anatomy: a repository with code under `include` or `src` tracks `docs/Header/Header.md` and
-  `docs/Blobs/Blobs.md`.
+  `docs/Blobs/Blobs.md`. A library has no ROM, so it is not held to these two pages.
 - wiki.artifacts: a tracked svg or json file under `docs/` sits in `docs/Artifacts/`, never loose in the docs root.
 - wiki.source-mirror: a page under `docs/Source/` sits in a folder that exists under `src` or `include`, 1 to 1.
 - Findings: `docs/Findings/` is an optional folder of human authored pages. They take the name, prose, filler and
@@ -261,7 +261,7 @@ def _is_mirrored_code_doc(root: Path, path: Path) -> bool:
     return len(parts) >= 3 and parts[0] == DOCS and parts[1] in CODE_DOC_ROOTS
 
 
-def layout_findings(root: Path, files: list[Path], found: list[Path], map_link: str) -> list[Finding]:
+def layout_findings(root: Path, files: list[Path], found: list[Path], map_link: str, anatomy: bool) -> list[Finding]:
     """The folder, file name, meta page and Home page rules."""
     out: list[Finding] = []
     if any(p.relative_to(root).parts[0] == "wiki" for p in files):
@@ -297,11 +297,14 @@ def layout_findings(root: Path, files: list[Path], found: list[Path], map_link: 
     else:
         suffix = f" {_overview_message(map_link)}" if map_link else ""
         out.append(Finding("wiki.home", f"{DOCS}/Home.md", f"Home.md is missing.{suffix}"))
-    return out + anatomy_findings(root, files)
+    return out + anatomy_findings(root, files, anatomy)
 
 
-def anatomy_findings(root: Path, files: list[Path]) -> list[Finding]:
-    """The folder rules of the binary anatomy: Header, Blobs, Artifacts and the mirrored Source folder."""
+def anatomy_findings(root: Path, files: list[Path], anatomy: bool) -> list[Finding]:
+    """The folder rules of the binary anatomy: Header, Blobs, Artifacts and the mirrored Source folder.
+
+    The Header and Blobs pages describe a ROM, so they are asked for only when `anatomy` is true.
+    """
     out: list[Finding] = []
     docs = root / DOCS
     code = [
@@ -311,7 +314,7 @@ def anatomy_findings(root: Path, files: list[Path]) -> list[Finding]:
         and language(p.name)
         and not SKIPPED_DIRS & set(p.relative_to(root).parts[:-1])
     ]
-    if code:
+    if code and anatomy:
         for rel in (HEADER_PAGE, BLOBS_PAGE):
             if docs / rel not in files:
                 out.append(Finding("wiki.anatomy", f"{DOCS}/{rel}", "the folder is missing, run cakeunbake spec"))
@@ -338,11 +341,12 @@ def anatomy_findings(root: Path, files: list[Path]) -> list[Finding]:
     return out
 
 
-def check(root: Path, map_link: str = "") -> list[Finding]:
-    """Check the wiki of a decomp or a port repository.
+def check(root: Path, map_link: str = "", anatomy: bool = True) -> list[Finding]:
+    """Check the wiki of a decomp, a port or a library repository.
 
     @param root the repository folder
     @param map_link the ROM map URL of the project, or an empty string when none is configured
+    @param anatomy false for a library, which has no ROM and so no Header and Blobs pages
     @return one finding per broken rule, empty when every rule holds
     """
     files = tracked_files(root)
@@ -350,7 +354,7 @@ def check(root: Path, map_link: str = "") -> list[Finding]:
     findings: list[Finding] = []
     if not found:
         findings.append(Finding("wiki.pages", DOCS, "no tracked Markdown page under docs/"))
-    findings += layout_findings(root, files, found, map_link)
+    findings += layout_findings(root, files, found, map_link, anatomy)
     sync = root / SYNC_WORKFLOW
     if sync not in files:
         findings.append(Finding("wiki.sync", SYNC_WORKFLOW, "the wiki sync workflow is not tracked"))

@@ -429,7 +429,7 @@ def test_the_normative_pages_of_this_repository_obey_every_wiki_rule(name: str) 
 def test_this_repository_docs_folder_holds_the_layout_rules() -> None:
     files = sorted(p for p in (ROOT / "docs").rglob("*") if p.is_file())
     found = wiki.pages(ROOT, files)
-    assert wiki.layout_findings(ROOT, files, found, "") == []
+    assert wiki.layout_findings(ROOT, files, found, "", anatomy=True) == []
     links = (ROOT / "docs" / "_Sidebar.md").read_text()
     for page in found:
         if page.name != "_Sidebar.md":

@@ -77,6 +77,8 @@ REGISTER_LOCAL = re.compile(
 _NOT_A_TYPE = frozenset(
     {"return", "else", "goto", "case", "sizeof", "do", "break", "continue", "default", "if", "while"}
 )
+# The start of a statement that declares a type name, as `typedef signed char s8;` does.
+_TYPEDEF_HEAD = re.compile(r"\s*(?:__extension__\s+)?typedef\b[^()]*")
 
 
 @dataclass(frozen=True)
@@ -180,13 +182,20 @@ def stub_reason(text: str) -> str:
 
 def machine_hits(text: str) -> list[Hit]:
     """Every Ghidra or m2c machine name: `uVar1`, `local_20`, `param_1`, `FUN_80001234`, `in_a0` and a bare MIPS
-    register used as a local variable name."""
+    register used as a local variable name. A typedef of a type such as `s8` declares no local."""
     code = strip(text)
     hits = [Hit("style.machine-name", line_of(code, m.start()), m.group(0)) for m in MACHINE_NAME.finditer(code)]
+    statements = DIRECTIVE.sub(blank, code)
     for m in REGISTER_LOCAL.finditer(code):
-        if m.group("type") not in _NOT_A_TYPE:
+        if m.group("type") not in _NOT_A_TYPE and not _declares_type(statements, m.start("name")):
             hits.append(Hit("style.machine-name", line_of(code, m.start("name")), m.group("name")))
     return sorted(hits, key=lambda h: (h.line, h.text))
+
+
+def _declares_type(statements: str, name: int) -> bool:
+    """Whether the name at this offset is the one a typedef declares. A member or a parameter inside one is not."""
+    start = max(statements.rfind(mark, 0, name) for mark in ";{}") + 1
+    return _TYPEDEF_HEAD.fullmatch(statements, start, name) is not None
 
 
 def asm_hits(text: str) -> list[Hit]:

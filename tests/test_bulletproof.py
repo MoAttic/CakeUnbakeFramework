@@ -54,6 +54,37 @@ def test_a_bare_mips_register_as_a_local_is_a_machine_name() -> None:
     assert [(h.text, h.line) for h in machine_hits(text)] == [("v0", 2), ("a1", 3)]
 
 
+def test_a_typedef_of_a_register_like_type_name_is_not_a_machine_name() -> None:
+    ultratypes = (
+        "#ifndef _ULTRATYPES_H_\n"
+        "#define _ULTRATYPES_H_\n"
+        "typedef signed char\t\t\ts8;\t/* signed 8-bit */\n"
+        "typedef unsigned char u8;\n"
+        "typedef volatile signed char s8;\n"
+        "__extension__ typedef signed long long s8;\n"
+        "typedef signed char\n"
+        "    s8;\n"
+        "#if defined(_LANGUAGE_C)\n"
+        "typedef signed char *s8;\n"
+        "#endif\n"
+        "#endif\n"
+    )
+    assert machine_hits(ultratypes) == []
+
+
+def test_a_register_named_local_or_member_next_to_a_typedef_is_a_machine_name() -> None:
+    text = (
+        "typedef signed char s8;\n"
+        "void F(void) {\n"
+        "    int s8 = 0;\n"
+        "    s32 v0;\n"
+        "}\n"
+        "typedef struct { s32 a1; } Pair;\n"
+        "typedef void (*Callback)(s32 a2);\n"
+    )
+    assert [(h.text, h.line) for h in machine_hits(text)] == [("s8", 3), ("v0", 4), ("a1", 6), ("a2", 7)]
+
+
 def test_real_names_are_not_machine_names() -> None:
     clean = (
         "void F(s32 count) { s32 local_count = 1; s32 in_use = 2; s32 myVar1 = 3; s32 offset = 4; s32 t = a0 + 1; }\n"

@@ -11,7 +11,7 @@ from cakeunbake.phase1.load import load_program
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table
 from cakeunbake.phase1.report import MeasureCache, measure, write_reports
 from cakeunbake.phase1.verify import Verdict, verify_version
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.project import Project, ProjectError
 
 
@@ -29,7 +29,7 @@ def dig_dir(project: Project, version: str) -> Path:
     return project.state_dir / "dig" / version
 
 
-def run_verify(project: Project, plugin: Plugin, version: str | None = None) -> list[Verdict]:
+def run_verify(project: Project, plugin: ConsolePlugin, version: str | None = None) -> list[Verdict]:
     out = []
     for v in project.version(version):
         program = load_program(plugin, v)
@@ -38,13 +38,13 @@ def run_verify(project: Project, plugin: Plugin, version: str | None = None) -> 
     return out
 
 
-def run_report(project: Project, plugin: Plugin) -> list[str]:
+def run_report(project: Project, plugin: ConsolePlugin) -> list[str]:
     cache = MeasureCache(project.root, tree_cache(project))
     measured = [measure(project, plugin, v, load_program(plugin, v), cache) for v in project.versions]
     return write_reports(project, plugin, measured)
 
 
-def prove(project: Project, plugin: Plugin) -> list[Proof]:
+def prove(project: Project, plugin: ConsolePlugin) -> list[Proof]:
     """Run the tree's own rebuild (`[proof] command`) from its root, then read each version's image and judged
     functions where the tree writes them: `build/<v>/<image>` and `build/<v>/functions.tsv`.
     Both are removed first, so a file an earlier run left behind never stands as this run's proof."""

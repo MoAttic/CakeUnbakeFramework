@@ -43,7 +43,7 @@ from cakeunbake.phase1.coverage import (
 from cakeunbake.phase1.grade import grade
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_symbols, read_table, read_units
 from cakeunbake.pipeline import dig_dir
-from cakeunbake.plugin import Plugin, PluginError
+from cakeunbake.plugin import ConsolePlugin, PluginError
 from cakeunbake.program import Program
 from cakeunbake.project import Project, ProjectError, Version
 from cakeunbake.recipe.steps import load, status
@@ -116,7 +116,7 @@ def _data_detail(units: int, unmapped: int, unplaced: int, mapped: int, total: i
     return text
 
 
-def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseState]:
+def phases(project: Project, plugin: ConsolePlugin, recipes: list[Path]) -> list[PhaseState]:
     versions = [v.name for v in project.versions]
     by_name = {v.name: v for v in project.versions}
     # A checkout without the dump cannot dig: its tracked blob table stands for the dig there.

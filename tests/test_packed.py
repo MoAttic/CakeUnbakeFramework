@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 import synth
 from conftest import N64_CODE_BASE, N64_DATA_BASE, Row, Tree, n64_code, n64_data, n64_rom, seed_n64_build, seed_n64_map
+from conftest import run as run_n64
 from test_linked import GAME, go, link, link_map
-from test_n64 import run as run_n64
 
 from cakeunbake.codecs import rnc
 from cakeunbake.phase1.coverage import data_coverage
@@ -19,9 +19,9 @@ from cakeunbake.phase1.load import load_program
 from cakeunbake.phase1.model import Unit
 from cakeunbake.phase1.report import Measured, measure, readme_block, write_reports
 from cakeunbake.plugin import PluginError
-from cakeunbake.plugins.n64 import COUNTRIES
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
+from cakeunbake_n64 import plugin as n64
+from cakeunbake_n64.rom import COUNTRIES
 
 TEXT = b"code ahead of the data" * 4
 DATA = bytes(range(64)) * 4

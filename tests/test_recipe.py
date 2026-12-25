@@ -3,8 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from conftest import Tree, seed_n64_map, seed_proof
-from test_n64 import PLAYER_C, PLAYER_H, run
+from conftest import PLAYER_C, PLAYER_H, Tree, run, seed_n64_map, seed_proof
 
 from cakeunbake import tsv
 from cakeunbake.project import load

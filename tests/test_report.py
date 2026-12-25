@@ -7,13 +7,12 @@ import json
 from pathlib import Path
 from typing import Any
 
-from conftest import Tree, seed_n64_build, seed_n64_map
-from test_n64 import PLAYER_C, PLAYER_H
-from test_n64 import run as run_n64
+from conftest import PLAYER_C, PLAYER_H, Tree, seed_n64_build, seed_n64_map
+from conftest import run as run_n64
 
 from cakeunbake.phase1.report import END, START, art_dir, bar, readme_block, readme_block_from_carts, row
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import Project, Version, load
+from cakeunbake_n64 import plugin as n64
 
 
 def _project(
@@ -22,7 +21,7 @@ def _project(
     return Project(
         root=tmp_path,
         name="Example",
-        plugin="n64",
+        console="n64",
         versions=[Version(v, tmp_path / f"{v}.z64", image=f"{v}.z64") for v in versions],
         src=tmp_path / "src",
         include=[tmp_path / "include"],

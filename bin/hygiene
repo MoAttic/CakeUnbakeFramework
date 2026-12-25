@@ -42,7 +42,8 @@ fi
 if grep -nE '^\s*\|' README.md; then
     echo "hygiene: README.md holds a pipe table"; status=1
 fi
-if [[ ! -x .venv/bin/python || "$(sha256sum pyproject.toml)" != "$(cat .venv/.pyproject.sha256 2>/dev/null)" ]]; then
+shopt -s nullglob
+if [[ ! -x .venv/bin/python || "$(sha256sum pyproject.toml plugins/*/*/pyproject.toml)" != "$(cat .venv/.pyproject.sha256 2>/dev/null)" ]]; then
     bin/dev-setup
 fi
 .venv/bin/python -m cakeunbake --project . check || status=1

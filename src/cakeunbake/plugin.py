@@ -1,32 +1,34 @@
 """The console plugin seam.
 
-A plugin holds only what one console makes different: how a dump unpacks into a program, the ABI, how the
-toolchain of each compiler family is invoked, the names of the console SDK and the hash of record. Everything
-else (the dig, the map, the split, the build, the proof, the recipes and the guardrails) is the core.
+A console plugin holds only what one console makes different: how a dump unpacks into a program, the ABI, the
+flags of each compiler family and of the assembler, the names of the console SDK and the hash of record.
+Everything else (the dig, the map, the split, the build, the proof, the recipes and the guardrails) is the core.
+
+The core ships no console. A package adds one under the entry point group `cakeunbake.consoles`, as a
+`ConsolePlugin` instance named like its entry point. A name that repeats or a broken entry point fails fast.
 """
 
 from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Sequence
 from dataclasses import dataclass
-from importlib import import_module
 from importlib.metadata import entry_points
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from cakeunbake.project import Toolchain, Version
-
 if TYPE_CHECKING:
-    from cakeunbake.dig.base import Reader
-    from cakeunbake.program import Program
+    import argparse
 
-BUILTIN = {"n64": "cakeunbake.plugins.n64", "ps2": "cakeunbake.plugins.ps2"}
+    from cakeunbake.dig.base import Reader
+    from cakeunbake.language import LanguagePlugin
+    from cakeunbake.program import Program
+    from cakeunbake.project import Toolchain, Version
+
+GROUP = "cakeunbake.consoles"
 
 
 class PluginError(ValueError):
-    """A plugin that cannot be found, or a dump a plugin refuses."""
+    """A plugin that cannot be found, or a dump or a build a plugin refuses."""
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,7 @@ class Library:
         return any(mark in path for mark in self.path_marks)
 
 
-class Plugin:
+class ConsolePlugin:
     """The base every console plugin extends. Subclasses set the class fields and implement `unpack` and `header`.
 
     `report_kind` names the cart kind of the progress report: empty for a cartridge, `disc` for a program read
@@ -68,7 +70,6 @@ class Plugin:
     families: ClassVar[dict[str, tuple[str, ...]]] = {}
     asflags: tuple[str, ...] = ()
     libraries: tuple[Library, ...] = ()
-    source_suffixes = (".c", ".cpp", ".cc", ".cxx", ".s", ".S")
     report_kind = ""
 
     def unpack(self, dump: bytes, version: Version) -> Program:
@@ -90,28 +91,27 @@ class Plugin:
         """The file name of the rebuilt image under `build/<version>/`."""
         return f"{version.name}.bin"
 
-    def assemble_argv(self, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path]) -> list[str]:
-        if not toolchain.assembler:
-            raise PluginError("the project names no assembler: set [toolchain] as in cakeunbake.toml")
-        return [
-            *toolchain.assembler,
-            *self.asflags,
-            *toolchain.asflags,
-            *(f"-I{p}" for p in includes),
-            "-o",
-            str(output),
-            str(source),
-        ]
+    def target_compile_flags(self, toolchain: Toolchain) -> tuple[str, ...]:
+        """The flags that make the compiler family of the project build for this console."""
+        flags = self.families.get(toolchain.family)
+        if flags is None:
+            known = ", ".join(sorted(self.families)) or "none"
+            raise PluginError(
+                f"the {self.name} console knows no compiler family {toolchain.family!r}: set [toolchain] family "
+                f"to one of {known}"
+            )
+        return flags
 
-    def compile_argv(
-        self, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path], cxx: bool = False
-    ) -> list[str]:
-        cc = toolchain.cxx if cxx and toolchain.cxx else toolchain.cc
-        if not cc:
-            raise PluginError("the project names no compiler: set [toolchain] cc in cakeunbake.toml")
-        flags = self.families.get(toolchain.family, ())
-        extra = toolchain.cxxflags if cxx else toolchain.cflags
-        return [*cc, *flags, *extra, *(f"-I{p}" for p in includes), "-c", str(source), "-o", str(output)]
+    def target_assemble_flags(self, toolchain: Toolchain) -> tuple[str, ...]:
+        """The flags that make the assembler of the project build for this console."""
+        return self.asflags
+
+    def supports_language(self, lang: LanguagePlugin) -> bool:
+        """True unless this console cannot build units of `lang`."""
+        return True
+
+    def register_cli(self, subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+        """Add the subcommands of this console to the `cakeunbake` command. A console has none by default."""
 
     def library_of_name(self, name: str) -> str | None:
         """The SDK folder a function of this name belongs to, or None for a game function."""
@@ -130,24 +130,31 @@ class Plugin:
         return None
 
 
+def registry() -> tuple[ConsolePlugin, ...]:
+    """Every installed console, by name."""
+    found: dict[str, ConsolePlugin] = {}
+    for ep in sorted(entry_points(group=GROUP), key=lambda e: e.name):
+        loaded = ep.load()
+        if not isinstance(loaded, ConsolePlugin):
+            raise PluginError(f"the entry point {ep.name} of {GROUP} is not a ConsolePlugin instance")
+        if loaded.name != ep.name:
+            raise PluginError(f"the entry point {ep.name} of {GROUP} loads a console named {loaded.name}")
+        if ep.name in found:
+            raise PluginError(f"the console name {ep.name} is claimed twice")
+        found[ep.name] = loaded
+    return tuple(found.values())
+
+
 def available() -> list[str]:
-    names = set(BUILTIN)
-    names.update(ep.name for ep in entry_points(group="cakeunbake.plugins"))
-    return sorted(names)
+    return [console.name for console in registry()]
 
 
-def load(name: str) -> Plugin:
-    for ep in entry_points(group="cakeunbake.plugins"):
-        if ep.name == name:
-            found = ep.load()
-            if isinstance(found, Plugin):
-                return found
-    if name in BUILTIN:
-        module = import_module(BUILTIN[name])
-        plugin = module.plugin
-        if isinstance(plugin, Plugin):
-            return plugin
-    raise PluginError(f"no plugin named {name}: the plugins are {', '.join(available())}")
+def load(name: str) -> ConsolePlugin:
+    for console in registry():
+        if console.name == name:
+            return console
+    installed = ", ".join(available()) or "none"
+    raise PluginError(f"no console named {name}: the installed console plugins are {installed}")
 
 
 _IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")

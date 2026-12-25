@@ -7,7 +7,7 @@ import tempfile
 from pathlib import Path
 
 from cakeunbake.pipeline import Proof, prove
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.project import Project
 from cakeunbake.recipe.steps import RecipeError, Step, apply, load, status
 
@@ -37,7 +37,7 @@ def _tracked_roots(project: Project) -> list[Path]:
     return [p for p in (project.src, *project.include, project.root / "versions") if p.is_dir()]
 
 
-def renameproof(project: Project, plugin: Plugin, recipe: Path) -> list[str]:
+def renameproof(project: Project, plugin: ConsolePlugin, recipe: Path) -> list[str]:
     """Apply the pending steps only when every version proves the same bytes and exact functions after them."""
     steps: list[Step] = [s for s in load(recipe) if status(project, s) == "pending"]
     if not steps:

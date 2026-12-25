@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cakeunbake-n64"
+version = "0.1.0"
+description = "Nintendo 64 console plugin for CakeUnbakeFramework"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = ["cakeunbake"]
+
+[project.entry-points."cakeunbake.consoles"]
+n64 = "cakeunbake_n64:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]

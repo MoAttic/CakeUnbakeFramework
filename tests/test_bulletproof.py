@@ -18,8 +18,8 @@ from cakeunbake.guard.cheats import c_hits, machine_hits, stub_reason
 from cakeunbake.guard.lint import budget_table, lint
 from cakeunbake.guard.phase import claimed_phase, phases, structure_findings
 from cakeunbake.phase1.coverage import Blob, write_blobs
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
+from cakeunbake_n64 import plugin as n64
 
 # Strings that name a private host or a tool are built in pieces so this file is clean itself.
 PRIVATE_IP = ".".join(("10", "1", "2", "3"))

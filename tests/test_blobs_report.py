@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 from conftest import Tree, seed_n64_build, seed_n64_map
-from test_n64 import run as run_n64
+from conftest import run as run_n64
 
 from cakeunbake.phase1.load import load_program
 from cakeunbake.phase1.report import Decoded, Measured, measure, read_decoded, readme_block, svg, write_reports
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
+from cakeunbake_n64 import plugin as n64
 
 # The synthetic cartridge: header 0..0x1000, code 0x1000..0x1050, data 0x1050..0x10D0, then the blob tail.
 HEAD, CODE_END, DATA_END, TAIL = 0x1000, 0x1050, 0x10D0, 0x200

@@ -108,7 +108,7 @@ def _spec_sources(root: Path, traits: Traits) -> list[Path]:
 
 def _lint(root: Path) -> list[Finding]:
     project = load(root)
-    report = lint(project, plugins.load(project.plugin))
+    report = lint(project, plugins.load(project.console))
     return [Finding(f.rule, f"{f.path}:{f.line}", f.message) for f in report.errors]
 
 
@@ -116,7 +116,7 @@ def _structure(root: Path) -> list[Finding]:
     project = load(root)
     recipes = sorted((root / "recipes").glob("*.toml")) if (root / "recipes").is_dir() else []
     try:
-        states = phases(project, plugins.load(project.plugin), recipes)
+        states = phases(project, plugins.load(project.console), recipes)
     except FileNotFoundError as error:
         return [Finding("phase.state", str(error.filename or "build"), "the phase state cannot be read, build first")]
     return structure_findings(project, states)

@@ -2,11 +2,12 @@
 # ruff check, ruff format check and strict mypy.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-if [[ ! -x .venv/bin/python || "$(sha256sum pyproject.toml)" != "$(cat .venv/.pyproject.sha256 2>/dev/null)" ]]; then
+shopt -s nullglob
+if [[ ! -x .venv/bin/python || "$(sha256sum pyproject.toml plugins/*/*/pyproject.toml)" != "$(cat .venv/.pyproject.sha256 2>/dev/null)" ]]; then
     bin/dev-setup
 fi
 status=0
-.venv/bin/python -m ruff check src tests || status=1
-.venv/bin/python -m ruff format --check src tests || status=1
+.venv/bin/python -m ruff check src plugins tests conftest.py || status=1
+.venv/bin/python -m ruff format --check src plugins tests conftest.py || status=1
 .venv/bin/python -m mypy || status=1
 exit "$status"

@@ -21,7 +21,7 @@ from typing import Any
 from cakeunbake import tsv
 from cakeunbake.binary.elf import Elf, ElfError
 from cakeunbake.phase1.model import FUNCTION_COLUMNS, Symbol, Unit, write_symbols, write_units
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.program import Program, Region
 from cakeunbake.project import Project, ProjectError, Version
 
@@ -116,7 +116,7 @@ def _loaded_bytes(elf: Elf, address: int, size: int) -> bytes:
     return b""
 
 
-def read_linked(project: Project, plugin: Plugin, version: Version, program: Program) -> Linked:
+def read_linked(project: Project, plugin: ConsolePlugin, version: Version, program: Program) -> Linked:
     paths = project.linked(version.name)
     if paths is None:
         raise ProjectError("the project names no linked ELF: set [report] elf and map in cakeunbake.toml")

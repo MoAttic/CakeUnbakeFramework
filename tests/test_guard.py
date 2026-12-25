@@ -27,9 +27,9 @@ from cakeunbake.guard.ratchet import ratchet
 from cakeunbake.guard.source import definitions, strip, type_definitions
 from cakeunbake.phase1.model import Symbol, Unit, write_symbols, write_units
 from cakeunbake.pipeline import dig_dir
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
 from cakeunbake.recipe.steps import Step, append
+from cakeunbake_n64 import plugin as n64
 
 
 def rules(text: str) -> list[str]:

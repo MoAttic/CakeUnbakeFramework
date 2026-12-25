@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "cakeunbake"
 dynamic = ["version"]
-description = "A generic C, C++ and assembly reverse engineering framework with thin console plugins"
+description = "A generic reverse engineering framework with console and language plugins"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
@@ -14,15 +14,6 @@ dependencies = []
 
 [project.scripts]
 cakeunbake = "cakeunbake.cli:main"
-
-[project.entry-points."cakeunbake.plugins"]
-n64 = "cakeunbake.plugins.n64:plugin"
-ps2 = "cakeunbake.plugins.ps2:plugin"
-
-[project.entry-points."cakeunbake.languages"]
-c = "cakeunbake.language:C"
-cpp = "cakeunbake.language:CPP"
-asm = "cakeunbake.language:ASM"
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
@@ -37,6 +28,7 @@ version = { attr = "cakeunbake.__version__" }
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+src = ["src", "plugins/*/*/src"]
 
 [tool.ruff.format]
 skip-magic-trailing-comma = true
@@ -49,13 +41,23 @@ split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
 "src/cakeunbake/cli.py" = ["T20"]
-"src/cakeunbake/plugins/n64/cli.py" = ["T20"]
+"plugins/consoles/n64/src/cakeunbake_n64/cli.py" = ["T20"]
 "tests/*" = ["T20"]
+"plugins/*/*/tests/*" = ["T20"]
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["src"]
+files = [
+    "src",
+    "plugins/consoles/n64/src",
+    "plugins/consoles/ps2/src",
+    "plugins/languages/asm/src",
+    "plugins/languages/c/src",
+    "plugins/languages/cpp/src",
+]
+mypy_path = "src:plugins/consoles/n64/src:plugins/consoles/ps2/src:plugins/languages/asm/src:plugins/languages/c/src:plugins/languages/cpp/src"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "plugins"]
+pythonpath = ["tests"]

@@ -31,7 +31,6 @@ from cakeunbake.phase1.history import extract_history, format_json, format_markd
 from cakeunbake.phase1.linked import read_linked, write_linked
 from cakeunbake.phase1.load import load_program
 from cakeunbake.plugin import PluginError
-from cakeunbake.plugins.n64 import cli as n64_cli
 from cakeunbake.project import FILE_NAME, Project, ProjectError, Version, find_root, load
 from cakeunbake.recipe.run import apply_all, renameproof, status_lines
 from cakeunbake.recipe.steps import DEFAULT_RECIPE, RecipeError, Step, append
@@ -50,21 +49,24 @@ def _say(lines: list[str]) -> None:
 
 
 def cmd_plugins(args: argparse.Namespace) -> int:
-    _say(language.matrix([plugins.load(name) for name in plugins.available()]))
+    consoles = plugins.registry()
+    if not consoles:
+        raise PluginError("no console plugin is installed")
+    _say(language.matrix(consoles))
     return 0
 
 
 def cmd_dig(args: argparse.Namespace) -> int:
     if args.dump:
-        if not args.plugin or not args.out:
-            raise ProjectError("a dig of a lone dump needs --plugin and --out")
-        chosen = plugins.load(args.plugin)
+        if not args.console or not args.out:
+            raise ProjectError("a dig of a lone dump needs --console and --out")
+        chosen = plugins.load(args.console)
         version = Version(name="dump", dump=Path(args.dump), program=args.program or "")
         given = DigInput(chosen, load_program(chosen, version))
         _say(dig(given, Path(args.out)))
         return 0
     project = _project(args)
-    chosen = plugins.load(project.plugin)
+    chosen = plugins.load(project.console)
     for v in project.version(args.version):
         given = DigInput(chosen, load_program(chosen, v))
         _say([f"dig {v.name}:", *dig(given, pipeline.dig_dir(project, v.name))])
@@ -73,11 +75,11 @@ def cmd_dig(args: argparse.Namespace) -> int:
 
 def cmd_proposal(args: argparse.Namespace) -> int:
     if args.dig:
-        chosen = plugins.load(args.plugin) if args.plugin else plugins.load(_project(args).plugin)
+        chosen = plugins.load(args.console) if args.console else plugins.load(_project(args).console)
         _say(write_proposal(Path(args.dig), chosen, Path(args.out) if args.out else None))
         return 0
     project = _project(args)
-    chosen = plugins.load(project.plugin)
+    chosen = plugins.load(project.console)
     for v in project.version(args.version):
         _say(write_proposal(pipeline.dig_dir(project, v.name), chosen))
     return 0
@@ -86,7 +88,7 @@ def cmd_proposal(args: argparse.Namespace) -> int:
 def _phase1(step: str) -> Handler:
     def run(args: argparse.Namespace) -> int:
         project = _project(args)
-        chosen = plugins.load(project.plugin)
+        chosen = plugins.load(project.console)
         if step == "verify":
             verdicts = pipeline.run_verify(project, chosen, args.version)
             _say([v.line() for v in verdicts])
@@ -107,7 +109,7 @@ def cmd_recipe(args: argparse.Namespace) -> int:
     elif action == "apply":
         _say(apply_all(project, recipe))
     elif action == "renameproof":
-        _say(renameproof(project, plugins.load(project.plugin), recipe))
+        _say(renameproof(project, plugins.load(project.console), recipe))
     elif action in ("name", "type", "move"):
         append(recipe, Step(action, {"from": args.old, "to": args.new}))
         print(f"recipe {recipe.name}: {action} {args.old} to {args.new} added")
@@ -123,7 +125,7 @@ def cmd_recipe(args: argparse.Namespace) -> int:
 def cmd_lint(args: argparse.Namespace) -> int:
     project = _project(args)
     paths = [Path(p).resolve() for p in args.paths] if args.paths else None
-    plugin = plugins.load(project.plugin)
+    plugin = plugins.load(project.console)
     report = lint(project, plugin, paths)
     _say(report.lines())
     failures = ratchet(project, plugin, args.diff) if args.diff else []
@@ -201,7 +203,7 @@ def cmd_spec(args: argparse.Namespace) -> int:
 def cmd_blobs(args: argparse.Namespace) -> int:
     """Phase 0: check that the blob table maps every byte of each image, or write the one the regions give."""
     project = _project(args)
-    plugin = plugins.load(project.plugin)
+    plugin = plugins.load(project.console)
     status = 0
     for version in project.version(args.version):
         program = load_program(plugin, version)
@@ -222,7 +224,7 @@ def cmd_blobs(args: argparse.Namespace) -> int:
 def cmd_linked(args: argparse.Namespace) -> int:
     """Phase 1: write the tracked map and the build tables from the linked ELF and link map of each version."""
     project = _project(args)
-    plugin = plugins.load(project.plugin)
+    plugin = plugins.load(project.console)
     for version in project.version(args.version):
         if project.linked(version.name) is None:
             raise ProjectError("the project names no linked ELF: set [report] elf and map in cakeunbake.toml")
@@ -234,7 +236,7 @@ def cmd_linked(args: argparse.Namespace) -> int:
 def cmd_blobs_decoded(args: argparse.Namespace) -> int:
     """Phase 1: write build/<v>/blobs-decoded.json from a table of decoded blob rows."""
     project = _project(args)
-    plugin = plugins.load(project.plugin)
+    plugin = plugins.load(project.console)
     for version in project.version(args.version):
         _say([write_decoded(project, plugin, version, project.root / args.table)])
     return 0
@@ -243,7 +245,7 @@ def cmd_blobs_decoded(args: argparse.Namespace) -> int:
 def cmd_phase(args: argparse.Namespace) -> int:
     project = _project(args)
     recipes = sorted((project.root / "recipes").glob("*.toml")) if (project.root / "recipes").is_dir() else []
-    states = phases(project, plugins.load(project.plugin), recipes)
+    states = phases(project, plugins.load(project.console), recipes)
     _say([s.line() for s in states])
     layout = structure_findings(project, states)
     _say([f.text() for f in layout])
@@ -270,14 +272,14 @@ def parser() -> argparse.ArgumentParser:
     d = sub.add_parser("dig", help="phase 0: read every debug hint into table one and table two")
     d.add_argument("--version", dest="version", help="one version of the project")
     d.add_argument("--dump", help="dig a lone dump outside a project")
-    d.add_argument("--plugin", help="the plugin of a lone dump")
+    d.add_argument("--console", help="the console of a lone dump")
     d.add_argument("--program", help="the program to read inside a disc")
     d.add_argument("--out", help="the folder a lone dig writes")
     d.set_defaults(run=cmd_dig)
 
     p = sub.add_parser("proposal", help="phase 0: propose the source coding scheme from a dig")
     p.add_argument("dig", nargs="?", help="a dig folder outside a project")
-    p.add_argument("--plugin", help="the plugin of that dig")
+    p.add_argument("--console", help="the console of that dig")
     p.add_argument("--out", help="where proposal.txt and scheme.toml go")
     p.add_argument("--version", dest="version")
     p.set_defaults(run=cmd_proposal)
@@ -358,7 +360,8 @@ def parser() -> argparse.ArgumentParser:
     bd.add_argument("--version", dest="version", help="one version of the project")
     bd.set_defaults(run=cmd_blobs_decoded)
 
-    n64_cli.register(sub)
+    for console in plugins.registry():
+        console.register_cli(sub)
 
     ph = sub.add_parser("phase", help="phase 4: where the tree stands in every phase, and the port gates")
     ph.add_argument("--require", type=int, help="fail unless every phase up to this one is done")
@@ -371,8 +374,8 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
     try:
+        args = parser().parse_args(argv)
         code: int = args.run(args)
         return code
     except (ProjectError, PluginError, RecipeError, HostError, FileNotFoundError) as error:

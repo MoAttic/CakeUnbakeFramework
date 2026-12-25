@@ -15,7 +15,8 @@ from cakeunbake.project import ProjectError, find_root, load
 
 def test_project_file(n64_tree: Tree) -> None:
     project = load(n64_tree.root)
-    assert project.plugin == "n64" and project.versions[0].hash == n64_tree.digest
+    assert project.console == "n64" and project.versions[0].hash == n64_tree.digest
+    assert project.languages == ()
     assert project.versions[0].segments[0].vram == 0x80000400
     assert project.scheme.functions == "PascalCase"
     assert project.toolchain.family == "gcc" and project.toolchain.cc == ("cc",)
@@ -28,15 +29,35 @@ def test_project_file(n64_tree: Tree) -> None:
 
 def test_project_file_refusals(tmp_path: Path) -> None:
     (tmp_path / "cakeunbake.toml").write_text('[project]\nname = "x"\n')
-    with pytest.raises(ProjectError, match="plugin"):
+    with pytest.raises(ProjectError, match=r"project\.console is required"):
         load(tmp_path)
-    (tmp_path / "cakeunbake.toml").write_text('[project]\nplugin = "n64"\n')
+    for old in ('plugin = "n64"\n', 'console = "n64"\nplugin = "n64"\n'):
+        (tmp_path / "cakeunbake.toml").write_text(f"[project]\n{old}")
+        with pytest.raises(ProjectError, match=r"project\.plugin is not a key"):
+            load(tmp_path)
+    (tmp_path / "cakeunbake.toml").write_text('[project]\nconsole = "n64"\n')
     with pytest.raises(ProjectError, match="version"):
         load(tmp_path)
     (tmp_path / "cakeunbake.toml").write_text(
-        '[project]\nplugin = "n64"\n[scheme]\ncolour = "x"\n[[version]]\nname="a"\ndump="b"\n'
+        '[project]\nconsole = "n64"\n[scheme]\ncolour = "x"\n[[version]]\nname="a"\ndump="b"\n'
     )
     with pytest.raises(ProjectError, match="colour"):
+        load(tmp_path)
+
+
+def test_project_languages_are_checked(tmp_path: Path) -> None:
+    def write(languages: str) -> None:
+        (tmp_path / "cakeunbake.toml").write_text(
+            f'[project]\nconsole = "ps2"\nlanguages = {languages}\n[[version]]\nname="a"\ndump="b"\n'
+        )
+
+    write('["c", "cpp", "asm"]')
+    assert load(tmp_path).languages == ("c", "cpp", "asm")
+    write('["c", "rust"]')
+    with pytest.raises(plugins.PluginError, match="no language named rust"):
+        load(tmp_path)
+    write('"c"')
+    with pytest.raises(ProjectError, match="list of language names"):
         load(tmp_path)
 
 
@@ -91,9 +112,9 @@ def test_lone_dig_and_proposal(tmp_path: Path) -> None:
     dump = tmp_path / "program.elf"
     dump.write_bytes(ps2_elf())
     out = tmp_path / "dig"
-    assert main(["dig", "--dump", str(dump), "--plugin", "ps2", "--out", str(out)]) == 0
+    assert main(["dig", "--dump", str(dump), "--console", "ps2", "--out", str(out)]) == 0
     assert (out / "table1-finds.tsv").is_file() and (out / "table2-files.tsv").is_file()
-    assert main(["proposal", str(out), "--plugin", "ps2"]) == 0
+    assert main(["proposal", str(out), "--console", "ps2"]) == 0
     assert (out / "proposal.txt").read_text().startswith("SOURCE CODING SCHEME PROPOSAL")
     assert main(["dig", "--dump", str(dump)]) == 1
 

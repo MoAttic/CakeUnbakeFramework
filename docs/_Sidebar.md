@@ -1,4 +1,6 @@
 - [Home](Home)
+- [Getting Started](GettingStarted)
+- [Plugins](Plugins)
 - [Vertical Phases](Phases)
 - [Phase 4 Shim Removal](Phase4ShimRemoval)
 - [Build Caching](BuildCaching)

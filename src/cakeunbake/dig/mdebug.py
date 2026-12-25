@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from cakeunbake.binary.elf import Elf, cstring
 from cakeunbake.dig.base import Absent, DigInput, Find, Found, Procedure, UnitEvidence, hex32
-from cakeunbake.dig.language import language_of
+from cakeunbake.language import title_of
 
 MAGIC = 0x7009
 HDRR = "hhiiiiiiiiiiiiiiiiiiiiiii"
@@ -176,7 +176,7 @@ def read_mdebug(elf: Elf, base: int) -> Found:
                 code_end=max(p[1] + p[2] for p in procs) if procs else None,
                 procedures=len(procs),
                 data_symbols=data_count,
-                language=language_of(file.name) or file.language,
+                language=title_of(file.name) or file.language,
             )
         )
     for i in range(iext_max):

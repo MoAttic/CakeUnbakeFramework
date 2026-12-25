@@ -16,6 +16,8 @@ Every game runs across two repositories that overlap naturally: the **Decomp** r
 
 ## Pages
 
+- [Getting Started](GettingStarted): Install the core with its plugins, then run `cakeunbake check` and `cakeunbake install-hooks`.
+- [Plugins](Plugins): The console and language plugin contract, the standalone package layout and the `[project]` keys.
 - [Phases](Phases): All seven vertical phases (Phase 0 Dig through Phase 6 Pure Native Engine), hard Port Gates, 100% blob mapping in Phase 0, program data units beside code units in Phase 1, and the touched function ratchet.
 - [Phase 4 Shim Removal](Phase4ShimRemoval): The console agnostic contract for Phases 3 through 6: graphics shims, then OS tick and audio, then assets storage and input, then deleting `shim/`, with console saves kept.
 - [Build Caching](BuildCaching): The five build cache rules (ThinLTO cache, no precompiled headers or git describe for deps, shared offline pinned deps, shared content hashed object cache, incremental ABI scan and parallel tests) behind `cakeunbake cache template` and `cakeunbake cache check`.

@@ -14,6 +14,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from cakeunbake import language
+
 FILE_NAME = "cakeunbake.toml"
 VERSION_KEYS = ("name", "dump", "hash", "program", "segment", "image")
 BLOBS_TARGET = re.compile(r"^blobs-decoded[ \t]*::?(?!=)", re.M)
@@ -90,7 +92,7 @@ class Scheme:
 class Project:
     root: Path
     name: str
-    plugin: str
+    console: str
     versions: list[Version]
     src: Path
     include: list[Path]
@@ -116,6 +118,7 @@ class Project:
     link_map: str = ""
     skip_objects: tuple[str, ...] = ()
     blobs_declared: bool = False
+    languages: tuple[str, ...] = ()
 
     def linked(self, version: str) -> tuple[Path, Path] | None:
         """The linked ELF and link map of a version, or None when the report reads the tracked tables instead."""
@@ -172,6 +175,18 @@ def _blobs_declared(root: Path, report: dict[str, Any]) -> bool:
     return makefile.is_file() and bool(BLOBS_TARGET.search(makefile.read_text(encoding="utf-8", errors="replace")))
 
 
+def _languages(head: dict[str, Any]) -> tuple[str, ...]:
+    """The `[project] languages` list. Every language it names is installed, or the project is refused."""
+    if "languages" not in head:
+        return ()
+    value = head["languages"]
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise ProjectError(f"{FILE_NAME}: project.languages is a list of language names")
+    for name in value:
+        language.load(name)
+    return tuple(value)
+
+
 def find_root(start: Path) -> Path:
     here = start.resolve()
     for folder in (here, *here.parents):
@@ -200,8 +215,10 @@ def load(root: Path) -> Project:
         raise ProjectError(f"no {FILE_NAME} in {root}")
     data = tomllib.loads(path.read_text(encoding="utf-8"))
     head = data.get("project", {})
-    if "plugin" not in head:
-        raise ProjectError(f"{FILE_NAME}: project.plugin is required")
+    if "plugin" in head:
+        raise ProjectError(f"{FILE_NAME}: project.plugin is not a key, name the console as project.console")
+    if "console" not in head:
+        raise ProjectError(f"{FILE_NAME}: project.console is required")
     shared_image = str(data.get("build", {}).get("image", ""))
     versions: list[Version] = []
     for i, raw in enumerate(data.get("version", [])):
@@ -250,7 +267,8 @@ def load(root: Path) -> Project:
     return Project(
         root=root,
         name=str(head.get("name", root.name)),
-        plugin=str(head["plugin"]),
+        console=str(head["console"]),
+        languages=_languages(head),
         versions=versions,
         src=root / str(head.get("src", "src")),
         include=[root / p for p in head.get("include", ["include"])],

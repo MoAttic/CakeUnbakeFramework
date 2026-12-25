@@ -13,7 +13,7 @@ from collections import Counter
 from pathlib import Path
 
 from cakeunbake import tsv
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 
 CASES = (
     ("UPPER_SNAKE", re.compile(r"^[A-Z][A-Z0-9]*(_[A-Z0-9]+)+$")),
@@ -43,7 +43,7 @@ def pick(counts: Counter[str]) -> str:
     return "any"
 
 
-def propose(dig: Path, plugin: Plugin) -> tuple[list[str], dict[str, str]]:
+def propose(dig: Path, plugin: ConsolePlugin) -> tuple[list[str], dict[str, str]]:
     finds = tsv.read(dig / "table1-finds.tsv")
     files = tsv.read(dig / "table2-files.tsv")
     function_names = sorted(
@@ -107,7 +107,7 @@ def _counts(counter: Counter[str]) -> str:
     return ", ".join(f"{k} {counter[k]}" for k in sorted(counter)) or "none"
 
 
-def write_proposal(dig: Path, plugin: Plugin, out: Path | None = None) -> list[str]:
+def write_proposal(dig: Path, plugin: ConsolePlugin, out: Path | None = None) -> list[str]:
     lines, scheme = propose(dig, plugin)
     target = out or dig
     target.mkdir(parents=True, exist_ok=True)

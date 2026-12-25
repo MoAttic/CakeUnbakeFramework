@@ -12,8 +12,8 @@ from conftest import N64_CODE_BASE, N64_DATA_BASE, Tree, n64_code, n64_data, n64
 from cakeunbake import tsv
 from cakeunbake.cli import main
 from cakeunbake.plugin import PluginError
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, Version, load
+from cakeunbake_n64 import plugin as n64
 
 A, X, W = synth.SHF_ALLOC, synth.SHF_EXEC, synth.SHF_WRITE
 DATA_SIZE = len(n64_data())
@@ -84,7 +84,7 @@ def test_the_image_name_comes_from_the_project(n64_tree: Tree) -> None:
 
 def test_a_shared_image_name_serves_every_version_without_its_own(tmp_path: Path) -> None:
     (tmp_path / "cakeunbake.toml").write_text(
-        '[project]\nplugin = "n64"\n[build]\nimage = "Game.z64"\n'
+        '[project]\nconsole = "n64"\n[build]\nimage = "Game.z64"\n'
         '[[version]]\nname = "a"\ndump = "a.z64"\n[[version]]\nname = "b"\ndump = "b.z64"\nimage = "Other.z64"\n'
     )
     project = load(tmp_path)

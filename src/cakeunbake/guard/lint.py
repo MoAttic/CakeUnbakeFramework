@@ -71,7 +71,7 @@ from cakeunbake.guard.cheats import (
 from cakeunbake.guard.fields import Readers
 from cakeunbake.guard.source import Definition, definitions, in_library, language, line_of, strip
 from cakeunbake.language import header_suffixes, is_header
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.project import Project, ProjectError
 
 PLACEHOLDERS = {
@@ -245,7 +245,9 @@ class FileScan:
     types: list[tuple[str, int]] = field(default_factory=list)
 
 
-def scan_file(project: Project, plugin: Plugin, rel: str, text: str, library: bool, cache: TaintCache) -> FileScan:
+def scan_file(
+    project: Project, plugin: ConsolePlugin, rel: str, text: str, library: bool, cache: TaintCache
+) -> FileScan:
     """Every rule that judges this file alone, plus the macros its headers give it and the fields that no
     code of the tree reads. The cross file header rules are left to `lint`."""
     name = os.path.basename(rel)
@@ -483,7 +485,7 @@ def _owner_include(project: Project, rel: str, text: str, stem: str, defs: list[
     ]
 
 
-def lint(project: Project, plugin: Plugin, paths: list[Path] | None = None) -> LintReport:
+def lint(project: Project, plugin: ConsolePlugin, paths: list[Path] | None = None) -> LintReport:
     files = named_sources(paths) if paths is not None else tracked_sources(project)
     report = LintReport(files=len(files))
     prototypes: dict[str, list[tuple[str, int]]] = {}
@@ -561,7 +563,9 @@ def lint(project: Project, plugin: Plugin, paths: list[Path] | None = None) -> L
     return report
 
 
-def _name_checks(out: list[Finding], rel: str, name: str, line: int, case: str, plugin: Plugin, library: bool) -> None:
+def _name_checks(
+    out: list[Finding], rel: str, name: str, line: int, case: str, plugin: ConsolePlugin, library: bool
+) -> None:
     if library or _placeholder_name(name) or plugin.library_of_name(name) is not None or name == "main":
         return
     if RESERVED.match(name):

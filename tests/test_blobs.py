@@ -21,8 +21,8 @@ from cakeunbake.phase1.coverage import (
 )
 from cakeunbake.phase1.load import load_program
 from cakeunbake.phase1.model import Symbol, Unit
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import load
+from cakeunbake_n64 import plugin as n64
 
 
 def spans(*rows: tuple[str, int, int, str]) -> list[Blob]:

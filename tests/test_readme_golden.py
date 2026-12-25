@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from cakeunbake.phase1.report import render_readme
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import Project
+from cakeunbake_n64 import plugin as n64
 
 GOLDEN = (Path(__file__).parent / "golden" / "decomp-readme.golden").read_text(encoding="utf-8")
 RESTORATION = (
@@ -58,7 +58,7 @@ def project(**extra: Any) -> Project:
     base = Project(
         root=root,
         name="nrw",
-        plugin="n64",
+        console="n64",
         versions=[],
         src=root / "src",
         include=[],

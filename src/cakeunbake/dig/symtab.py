@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from cakeunbake.dig.base import Absent, DigInput, Find, Found, Procedure, UnitEvidence, hex32
-from cakeunbake.dig.language import language_of
+from cakeunbake.language import title_of
 
 
 class ElfSymtab:
@@ -65,7 +65,7 @@ class ElfSymtab:
                     code_end=max(b for _, b in code) if code else None,
                     procedures=len(code),
                     data_symbols=len(data),
-                    language=language_of(path),
+                    language=title_of(path),
                 )
             )
         found.tables["symtab"] = (("table", "index", "name", "section", "address", "size", "bind", "type"), rows)

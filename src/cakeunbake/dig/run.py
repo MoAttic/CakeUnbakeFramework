@@ -24,11 +24,11 @@ from cakeunbake.dig.base import (
     hexoff,
 )
 from cakeunbake.dig.header import Header
-from cakeunbake.dig.language import language_of
 from cakeunbake.dig.mdebug import Mdebug
 from cakeunbake.dig.stabs import Stabs
 from cakeunbake.dig.strings import Strings
 from cakeunbake.dig.symtab import ElfSymtab
+from cakeunbake.language import title_of
 
 CORE_READERS: tuple[type[Reader], ...] = (Header, ElfSymtab, Mdebug, Stabs, Strings)
 PRIORITY = ("mdebug", "elf_symtab", "stabs", "strings")
@@ -69,9 +69,7 @@ def merge_units(found: dict[str, Found]) -> list[UnitEvidence]:
         for find in found["strings"].finds:
             if find.kind in ("assert path", "source path", "source file"):
                 key = key_of(find.name)
-                by_path.setdefault(key, []).append(
-                    UnitEvidence(path=key, evidence="strings", language=language_of(key))
-                )
+                by_path.setdefault(key, []).append(UnitEvidence(path=key, evidence="strings", language=title_of(key)))
     merged: list[UnitEvidence] = []
     for path, units in by_path.items():
         ranged = [u for u in units if u.code_start is not None]
@@ -85,7 +83,7 @@ def merge_units(found: dict[str, Found]) -> list[UnitEvidence]:
                 code_end=best.code_end if best.code_end is not None else None,
                 procedures=best.procedures,
                 data_symbols=best.data_symbols,
-                language=best.language or language_of(path),
+                language=best.language or title_of(path),
             )
         )
     confirmed = sorted((u for u in merged if u.code_start is not None), key=lambda u: (u.code_start or 0, u.path))

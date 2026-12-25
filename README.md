@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-CakeUnbakeFramework is a decompilation framework with N64 and PS2 plugins. It is a personal tool and is not officially maintained.
+CakeUnbakeFramework is a decompilation framework.
 
 ## Features
 
@@ -14,7 +14,7 @@ CakeUnbakeFramework is a decompilation framework with N64 and PS2 plugins. It is
 - Exact and fuzzy [match grading](docs/Guardrails.md) for every function.
 - One `check` command for every [guardrail](docs/Handoff.md).
 - Reference pages generated from [code comments](docs/CodeSourcedHandbook.md).
-- Python 3.12 or newer, no runtime dependencies.
+- Console and language [plugins](plugins/README.md) on one [contract](docs/Plugins.md), each a package of its own.
 
 ## Tenets
 
@@ -22,25 +22,10 @@ CakeUnbakeFramework is a decompilation framework with N64 and PS2 plugins. It is
 - **No cheats**: Inline assembly, fake matches and machine names never get a budget ([Guardrails](docs/Guardrails.md)).
 - **Phases in order**: A phase closes only after every earlier phase passes ([Phases](docs/Phases.md)).
 - **No off switch**: The local hook, CI and the phase gates hold the same rules, and no rule can be turned off ([Handoff](docs/Handoff.md)).
-- **Decomps stand alone**: A decomp builds with only its compiler toolchain and never needs this framework ([Standalone Decomp](docs/StandaloneDecomp.md)).
+- **Decomps stand alone**: A decomp never needs this framework to be worked on ([Standalone Decomp](docs/StandaloneDecomp.md)).
 - **Code writes the reference**: Behavior, original bugs and hazards are documented beside the code, and stale pages fail the check ([Code Sourced Handbook](docs/CodeSourcedHandbook.md)).
-- **Two ways to install**: Every port ships an Installer and a Portable archive with the same first run ([Release Standard](docs/ReleaseStandard.md)).
-
-## Install
-
-```sh
-pip install git+https://github.com/MoAttic/CakeUnbakeFramework
-```
-
-Run these inside a decomp, port or library repository:
-
-```sh
-cakeunbake check
-cakeunbake install-hooks
-```
-
-`check` runs every guard that fits the repository and names the ones it skips. `install-hooks` runs it before each push. `cakeunbake --help` lists every command.
+- **Two release kinds**: Every port ships an Installer and a Portable archive with the same first run ([Release Standard](docs/ReleaseStandard.md)).
 
 ## Documentation
 
-[Wiki](docs/Home.md) | [Phases](docs/Phases.md) | [Guardrails](docs/Guardrails.md) | [Handoff](docs/Handoff.md) | [GNU GPL v3 or later](LICENSE)
+[Wiki](docs/Home.md) | [Plugins](docs/Plugins.md) | [Phases](docs/Phases.md) | [Guardrails](docs/Guardrails.md) | [Getting Started](docs/GettingStarted.md) | [GNU GPL v3 or later](LICENSE)

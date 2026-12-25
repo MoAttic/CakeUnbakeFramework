@@ -19,7 +19,7 @@ from pathlib import Path
 
 from cakeunbake import tsv
 from cakeunbake.phase1.model import Symbol, Unit, read_table
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.program import Program
 from cakeunbake.project import Project, Version
 
@@ -161,14 +161,14 @@ def receipt_match(path: Path) -> bool | None:
     return said if isinstance(said, bool) else None
 
 
-def load_if_dumped(plugin: Plugin, version: Version) -> Program | None:
+def load_if_dumped(plugin: ConsolePlugin, version: Version) -> Program | None:
     """The program of a version, or None when the owner's dump is not in the tree."""
     if not version.dump.is_file():
         return None
     return plugin.unpack(version.dump.read_bytes(), version)
 
 
-def check_blobs(project: Project, plugin: Plugin, version: Version, program: Program | None) -> BlobCheck:
+def check_blobs(project: Project, plugin: ConsolePlugin, version: Version, program: Program | None) -> BlobCheck:
     """A tree with a blob table must map every byte, hash back to the hash of record, and not hold a verify receipt
     that says the rebuild differs. Any verify receipt must carry a match verdict. A tree with neither is not asked."""
     folder = project.version_dir(version.name)

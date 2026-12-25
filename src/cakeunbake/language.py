@@ -4,8 +4,9 @@ A console plugin holds what one console makes different. A language plugin holds
 different: the suffixes it owns, which of them are headers, and how a unit of it is built for a console. The
 Console x Language matrix that `cakeunbake plugins` prints is every console against every language.
 
-Built in: `c`, `cpp` and `asm`. A package adds a language under the entry point group `cakeunbake.languages`, as
-a `LanguagePlugin` instance. A name that repeats, or a suffix that two languages claim, fails fast.
+The core ships no language. A package adds one under the entry point group `cakeunbake.languages`, as a
+`LanguagePlugin` instance named like its entry point. No installed language, a name that repeats, or a suffix
+that two languages claim fails fast.
 """
 
 from __future__ import annotations
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING
 from cakeunbake.plugin import PluginError
 
 if TYPE_CHECKING:
-    from cakeunbake.plugin import Plugin
+    from cakeunbake.plugin import ConsolePlugin
     from cakeunbake.project import Toolchain
 
 GROUP = "cakeunbake.languages"
@@ -48,75 +49,31 @@ class LanguagePlugin:
     def is_header(self, path: str) -> bool:
         return path.lower().endswith(_lower(self.headers))
 
+    def require_support(self, console: ConsolePlugin) -> None:
+        """Refuse a console that does not build this language."""
+        if not console.supports_language(self):
+            raise PluginError(f"the {console.name} console builds no {self.title} units")
+
     def argv(
-        self, console: Plugin, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path]
+        self, console: ConsolePlugin, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path]
     ) -> list[str]:
         """The command that builds one unit of this language for `console`."""
         raise NotImplementedError
 
-    def supported_by(self, console: Plugin) -> bool:
-        """True when the console builds at least one suffix of this language."""
-        return any(s in console.source_suffixes for s in self.suffixes)
-
-
-class CLanguage(LanguagePlugin):
-    name = "c"
-    title = "C"
-    suffixes = (".c", ".h")
-    headers = (".h",)
-
-    def argv(
-        self, console: Plugin, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path]
-    ) -> list[str]:
-        return console.compile_argv(toolchain, source, output, includes, cxx=False)
-
-
-class CxxLanguage(LanguagePlugin):
-    name = "cpp"
-    title = "C++"
-    suffixes = (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")
-    headers = (".hpp", ".hh", ".hxx")
-
-    def argv(
-        self, console: Plugin, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path]
-    ) -> list[str]:
-        return console.compile_argv(toolchain, source, output, includes, cxx=True)
-
-
-class AsmLanguage(LanguagePlugin):
-    name = "asm"
-    title = "ASM"
-    suffixes = (".s", ".S", ".asm", ".inc")
-
-    def argv(
-        self, console: Plugin, toolchain: Toolchain, source: Path, output: Path, includes: Sequence[Path]
-    ) -> list[str]:
-        return console.assemble_argv(toolchain, source, output, includes)
-
-
-C = CLanguage()
-CPP = CxxLanguage()
-ASM = AsmLanguage()
-BUILTIN: tuple[LanguagePlugin, ...] = (C, CPP, ASM)
-
 
 @functools.cache
 def registry() -> tuple[LanguagePlugin, ...]:
-    """Every language: c, cpp and asm, then the entry points by name. `registry.cache_clear()` rereads them.
-
-    The package declares its own three under the entry point group too. An entry point that loads the very same
-    instance as a built in one is that declaration, and any other entry point that repeats a name fails fast.
-    """
-    found: list[LanguagePlugin] = list(BUILTIN)
+    """Every installed language, by name. `registry.cache_clear()` rereads them."""
+    found: list[LanguagePlugin] = []
     for ep in sorted(entry_points(group=GROUP), key=lambda e: e.name):
         loaded = ep.load()
         if not isinstance(loaded, LanguagePlugin):
             raise PluginError(f"the entry point {ep.name} of {GROUP} is not a LanguagePlugin instance")
         if loaded.name != ep.name:
             raise PluginError(f"the entry point {ep.name} of {GROUP} loads a language named {loaded.name}")
-        if any(loaded is built for built in BUILTIN):
-            continue
         found.append(loaded)
+    if not found:
+        raise PluginError("no language plugin is installed")
     owner: dict[str, str] = {}
     names: set[str] = set()
     for lang in found:
@@ -140,7 +97,7 @@ def load(name: str) -> LanguagePlugin:
     for lang in registry():
         if lang.name == name:
             return lang
-    raise PluginError(f"no language named {name}: the languages are {', '.join(available())}")
+    raise PluginError(f"no language named {name}: the installed language plugins are {', '.join(available())}")
 
 
 def for_path(path: str) -> LanguagePlugin | None:
@@ -164,7 +121,7 @@ def header_suffixes() -> tuple[str, ...]:
     return tuple(s for lang in registry() for s in lang.headers)
 
 
-def matrix(consoles: Sequence[Plugin]) -> list[str]:
+def matrix(consoles: Sequence[ConsolePlugin]) -> list[str]:
     """The Console x Language matrix as aligned text lines: one row per console, one column per language."""
     langs = registry()
     head = ["Console", "Title", "ABI", "Hash", *(lang.title for lang in langs)]
@@ -174,7 +131,7 @@ def matrix(consoles: Sequence[Plugin]) -> list[str]:
             c.title,
             f"{c.abi.processor} {c.abi.name}",
             c.hash_algorithm,
-            *("yes" if lang.supported_by(c) else "no" for lang in langs),
+            *("yes" if c.supports_language(lang) else "no" for lang in langs),
         ]
         for c in consoles
     ]

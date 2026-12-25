@@ -24,7 +24,7 @@ from cakeunbake.guard.cheats import TaintCache, type_names
 from cakeunbake.guard.lint import FileScan, Finding, is_library_path, scan_file, tracked_sources, tree_cache
 from cakeunbake.guard.source import line_of
 from cakeunbake.language import is_header
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.project import Project, ProjectError
 
 FILE_SCOPE = "<file>"
@@ -90,7 +90,7 @@ def type_homes(project: Project) -> dict[str, set[str]]:
 
 def smells(
     project: Project,
-    plugin: Plugin,
+    plugin: ConsolePlugin,
     rel: str,
     text: str,
     library: bool,
@@ -116,12 +116,12 @@ def smells(
 
 
 def _spans(
-    project: Project, plugin: Plugin, rel: str, text: str, library: bool, cache: TaintCache
+    project: Project, plugin: ConsolePlugin, rel: str, text: str, library: bool, cache: TaintCache
 ) -> list[tuple[str, int, int]]:
     return _scopes(scan_file(project, plugin, rel, text, library, cache))
 
 
-def ratchet(project: Project, plugin: Plugin, ref: str) -> list[Finding]:
+def ratchet(project: Project, plugin: ConsolePlugin, ref: str) -> list[Finding]:
     """The failures of the diff against `ref`: one per touched function and rule that gained smells."""
     changes = changed_lines(project.root, ref)
     sources = {os.path.relpath(p, project.root): p for p in tracked_sources(project)}

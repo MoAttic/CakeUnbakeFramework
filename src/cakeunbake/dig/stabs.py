@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 from cakeunbake.binary.elf import cstring
 from cakeunbake.dig.base import Absent, DigInput, Find, Found, Procedure, UnitEvidence, hex32
-from cakeunbake.dig.language import language_of
+from cakeunbake.language import title_of
 
 N_UNDF = 0x00
 N_FUN = 0x24
@@ -87,7 +87,7 @@ class Stabs:
                     code_start=unit.start if unit.functions else None,
                     code_end=end if unit.functions else None,
                     procedures=len(unit.functions),
-                    language=language_of(unit.path),
+                    language=title_of(unit.path),
                 )
             )
         found.tables["stabs"] = (("index", "type", "other", "desc", "value", "string"), rows)

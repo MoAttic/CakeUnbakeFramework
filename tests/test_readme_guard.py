@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from conftest import Tree, seed_n64_build, seed_n64_map
-from test_n64 import run as run_n64
+from conftest import run as run_n64
 from test_readme_golden import render
 
 from cakeunbake.cli import main

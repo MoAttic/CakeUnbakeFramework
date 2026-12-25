@@ -12,8 +12,8 @@ from test_guard import write
 from cakeunbake.guard import lint as guard
 from cakeunbake.guard.cheats import c_hits, clean_taints, header_pad_hits
 from cakeunbake.guard.lint import lint
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import load
+from cakeunbake_n64 import plugin as n64
 
 __all__ = ["graded_tree"]
 

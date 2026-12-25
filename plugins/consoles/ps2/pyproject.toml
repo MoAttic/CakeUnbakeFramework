@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cakeunbake-ps2"
+version = "0.1.0"
+description = "PlayStation 2 console plugin for CakeUnbakeFramework"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = ["cakeunbake"]
+
+[project.entry-points."cakeunbake.consoles"]
+ps2 = "cakeunbake_ps2:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cakeunbake-asm"
+version = "0.1.0"
+description = "Assembly language plugin for CakeUnbakeFramework"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = ["cakeunbake"]
+
+[project.entry-points."cakeunbake.languages"]
+asm = "cakeunbake_asm:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Make the private environment of the checkout: .venv with the package and its development tools.
+# Make the private environment of the checkout: .venv with the core, every plugin and the development tools.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+shopt -s nullglob
 python3 -m venv --clear .venv
-.venv/bin/pip install --quiet -e '.[dev]'
-sha256sum pyproject.toml > .venv/.pyproject.sha256
+plugins=()
+for package in plugins/*/*/; do
+    plugins+=(-e "./$package")
+done
+.venv/bin/pip install --quiet -e '.[dev]' "${plugins[@]}"
+sha256sum pyproject.toml plugins/*/*/pyproject.toml > .venv/.pyproject.sha256

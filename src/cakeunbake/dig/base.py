@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from cakeunbake.plugin import Plugin
+    from cakeunbake.plugin import ConsolePlugin
     from cakeunbake.program import Program
 
 FIND_COLUMNS = ("id", "name", "kind", "file_offset", "address", "length", "source", "meaning", "state")
@@ -81,7 +81,7 @@ class Found:
 
 @dataclass
 class DigInput:
-    plugin: Plugin
+    plugin: ConsolePlugin
     program: Program | None = None
 
 

@@ -43,7 +43,7 @@ from cakeunbake.guard.source import definitions, strip
 from cakeunbake.phase1.grade import grade
 from cakeunbake.phase1.linked import read_linked
 from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units, units_path
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.program import Program
 from cakeunbake.project import Project, ProjectError, Version
 
@@ -259,7 +259,7 @@ def _packed_rom(
 
 
 def measure(
-    project: Project, plugin: Plugin, version: Version, program: Program, cache: MeasureCache | None = None
+    project: Project, plugin: ConsolePlugin, version: Version, program: Program, cache: MeasureCache | None = None
 ) -> Measured:
     build_dir = project.build / version.name
     linked = read_linked(project, plugin, version, program) if project.linked(version.name) else None
@@ -658,7 +658,7 @@ def _format_description(text: str) -> str:
     return f" {cleaned.rstrip('.')}."
 
 
-def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
+def readme_block(project: Project, plugin: ConsolePlugin, carts: list[dict[str, Any]]) -> str:
     del plugin
     return readme_block_from_carts(project, carts)
 
@@ -742,7 +742,7 @@ def restoration_block(project: Project) -> str:
     return "\n".join(['<p align="center">', *inner, "</p>", "", ""])
 
 
-def render_readme(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
+def render_readme(project: Project, plugin: ConsolePlugin, carts: list[dict[str, Any]]) -> str:
     """The whole decomp README: Ko-fi badge, title, notice, optional restoration block, then the three sections."""
     title = project.title
     where = f" for the {project.platform}" if project.platform else ""
@@ -779,7 +779,7 @@ def update_readme(path: Path, block: str) -> bool:
     return True
 
 
-def write_reports(project: Project, plugin: Plugin, measured: list[Measured]) -> list[str]:
+def write_reports(project: Project, plugin: ConsolePlugin, measured: list[Measured]) -> list[str]:
     carts = [m.cart for m in measured]
     art_rel = art_dir(project)
     progress = {"schema": 2, "docs": art_rel, "project": project.name, "plugin": plugin.name, "carts": carts}

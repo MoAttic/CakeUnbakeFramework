@@ -1,6 +1,6 @@
 # N64 Build Passes
 
-The `n64` plugin ships the passes a Nintendo 64 tree runs between its compiler, assembler and linker. They are the `cakeunbake n64` subcommands. Each takes every path it reads or writes as an argument, so a tree wires them into its own build file and needs no script of its own.
+The `n64` [console plugin](Plugins) ships the passes a Nintendo 64 tree runs between its compiler, assembler and linker. They are the `cakeunbake n64` subcommands. Each takes every path it reads or writes as an argument, so a tree wires them into its own build file and needs no script of its own.
 
 ## Subcommands
 

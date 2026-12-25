@@ -6,7 +6,7 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.program import Program
 from cakeunbake.project import Version
 
@@ -25,7 +25,7 @@ class Verdict:
         return f"verify {self.version}: {self.image} {self.algorithm} {self.built} {state} {self.expected}"
 
 
-def verify_version(plugin: Plugin, version: Version, program: Program, image: Path) -> Verdict:
+def verify_version(plugin: ConsolePlugin, version: Version, program: Program, image: Path) -> Verdict:
     if not image.is_file():
         raise FileNotFoundError(f"{image} is not built: run cakeunbake build")
     expected = version.hash or plugin.digest(program.data)

@@ -2,7 +2,8 @@
 # Run the test suite. Every fixture is made in memory, so no dump is needed.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-if [[ ! -x .venv/bin/python || "$(sha256sum pyproject.toml)" != "$(cat .venv/.pyproject.sha256 2>/dev/null)" ]]; then
+shopt -s nullglob
+if [[ ! -x .venv/bin/python || "$(sha256sum pyproject.toml plugins/*/*/pyproject.toml)" != "$(cat .venv/.pyproject.sha256 2>/dev/null)" ]]; then
     bin/dev-setup
 fi
 mkdir -p .tmp

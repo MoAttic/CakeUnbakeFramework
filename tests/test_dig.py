@@ -14,10 +14,10 @@ from cakeunbake.dig.proposal import case_of, pick, write_proposal
 from cakeunbake.dig.run import dig
 from cakeunbake.dig.stabs import Stabs
 from cakeunbake.dig.strings import classify, runs
-from cakeunbake.plugins.n64 import plugin as n64
-from cakeunbake.plugins.ps2 import plugin as ps2
 from cakeunbake.program import Program, Region
 from cakeunbake.project import Version
+from cakeunbake_n64 import plugin as n64
+from cakeunbake_ps2 import plugin as ps2
 
 
 def ps2_program() -> Program:

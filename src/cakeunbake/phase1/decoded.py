@@ -16,7 +16,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from cakeunbake.plugin import Plugin
+from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.project import Project, ProjectError, Version
 
 SCHEMA = 1
@@ -47,7 +47,7 @@ def decoded_spans(table: dict[str, Any], version: str, size: int, where: Path) -
     return spans
 
 
-def write_decoded(project: Project, plugin: Plugin, version: Version, table_path: Path) -> str:
+def write_decoded(project: Project, plugin: ConsolePlugin, version: Version, table_path: Path) -> str:
     """Write the decoded spans of one version beside its build tables and say what they cover."""
     if not version.dump.is_file():
         raise ProjectError(f"version {version.name}: the dump {version.dump} is not there")

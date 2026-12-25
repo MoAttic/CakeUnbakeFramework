@@ -6,8 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import N64_UNMATCHED, Row, Tree, seed_n64_build, seed_n64_map
-from test_n64 import run
+from conftest import N64_UNMATCHED, Row, Tree, run, seed_n64_build, seed_n64_map
 
 from cakeunbake.guard.cheats import (
     TaintCache,
@@ -20,8 +19,8 @@ from cakeunbake.guard.cheats import (
 from cakeunbake.guard.lint import RULES, budget_table, lint
 from cakeunbake.guard.phase import RECREATE_RULES, phases
 from cakeunbake.phase1.grade import grade
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
+from cakeunbake_n64 import plugin as n64
 
 SOURCE = "src/game/player.c"
 HEADER = "include/game/player.h"

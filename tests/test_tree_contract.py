@@ -15,19 +15,28 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Tree, seed_n64_build, seed_n64_map, seed_proof, seed_ps2_build, seed_ps2_map
+from conftest import (
+    MAIN_C,
+    MAIN_H,
+    PLAYER_C,
+    PLAYER_H,
+    Tree,
+    seed_n64_build,
+    seed_n64_map,
+    seed_proof,
+    seed_ps2_build,
+    seed_ps2_map,
+)
+from conftest import run as run_n64
 from test_guard import write
-from test_n64 import PLAYER_C, PLAYER_H
-from test_n64 import run as run_n64
-from test_ps2 import MAIN_C, MAIN_H
 
 from cakeunbake import tsv
 from cakeunbake.guard.lint import budget_table, lint
 from cakeunbake.phase1.model import read_symbols, read_units
-from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
 from cakeunbake.recipe.run import apply_all, renameproof
 from cakeunbake.recipe.steps import Step, append
+from cakeunbake_n64 import plugin as n64
 
 
 def mapped(tree: Tree) -> None:

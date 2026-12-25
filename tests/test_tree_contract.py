@@ -122,7 +122,7 @@ def site_progress(progress: dict[str, Any]) -> None:
             assert isinstance(cart[part]["matched"], int) and isinstance(cart[part]["total"], int)
             assert 0 <= cart[part]["matched"] <= cart[part]["total"]
         blobs, header = cart["blobs"], cart["header"]
-        assert 0 <= blobs["decoded"] <= blobs["total"]
+        assert 0 <= blobs["decoded"] <= blobs["decoded"] + blobs["estimate"] <= blobs["total"]
         assert cart.get("kind") in (None, "disc")
         if cart.get("kind") == "disc":
             assert header["kind"] == "elf"
@@ -137,7 +137,8 @@ def site_progress(progress: dict[str, Any]) -> None:
                 assert isinstance(header[field], int) and 0 <= header[field] <= 0xFFFFFFFF, field
             for field in ("release", "name", "game_id", "country"):
                 assert isinstance(header[field], str), field
-        whole = cart["code"]["total"] + cart["data"]["total"] + blobs["total"] + header["bytes"]
+        rom_data = cart["data"]["total"] - cart["data"]["packed"]["total"]
+        whole = cart["code"]["total"] + rom_data + blobs["total"] + header["bytes"]
         assert whole <= cart["rom_size"]
 
 

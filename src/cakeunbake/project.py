@@ -33,6 +33,17 @@ class Segment:
 
 
 @dataclass(frozen=True)
+class PackedSegment:
+    """A data segment that exists only unpacked: `size` bytes from byte `at` of the RNC block at ROM offset `rnc`."""
+
+    name: str
+    rnc: int
+    at: int
+    size: int
+    vram: int
+
+
+@dataclass(frozen=True)
 class Version:
     name: str
     dump: Path
@@ -41,6 +52,7 @@ class Version:
     segments: tuple[Segment, ...] = ()
     facts: tuple[tuple[str, str], ...] = ()
     image: str = ""
+    packed: tuple[PackedSegment, ...] = ()
 
     def fact(self, key: str) -> str:
         """A text fact of the version from its `[[version]]` table, such as its country or release."""
@@ -166,6 +178,19 @@ def find_root(start: Path) -> Path:
     raise ProjectError(f"no {FILE_NAME} in {start} or a folder above it")
 
 
+PACKED_KEYS = ("name", "rnc", "at", "size", "vram", "code")
+
+
+def _packed(raw: dict[str, Any], where: str) -> PackedSegment:
+    wrong = sorted(set(raw) ^ set(PACKED_KEYS))
+    if wrong or raw["code"] is not False:
+        raise ProjectError(f"{where}: an rnc segment takes exactly {', '.join(PACKED_KEYS)}, with code = false")
+    numbers = {key: _int(raw[key], f"{where}.segment.{key}") for key in ("rnc", "at", "size", "vram")}
+    if numbers["rnc"] < 0 or numbers["at"] < 0 or numbers["size"] <= 0:
+        raise ProjectError(f"{where}: an rnc segment needs rnc and at of 0 or more and a size above 0")
+    return PackedSegment(name=str(raw["name"]), **numbers)
+
+
 def load(root: Path) -> Project:
     path = root / FILE_NAME
     if not path.is_file():
@@ -189,7 +214,9 @@ def load(root: Path) -> Project:
                 code=bool(s.get("code", True)),
             )
             for s in raw.get("segment", [])
+            if "rnc" not in s
         )
+        packed = tuple(_packed(s, where) for s in raw.get("segment", []) if "rnc" in s)
         versions.append(
             Version(
                 name=str(raw["name"]),
@@ -197,6 +224,7 @@ def load(root: Path) -> Project:
                 hash=str(raw.get("hash", "")).lower(),
                 program=str(raw.get("program", "")),
                 segments=segments,
+                packed=packed,
                 image=str(raw.get("image", shared_image)),
                 facts=tuple(
                     (str(k), str(v)) for k, v in raw.items() if k not in VERSION_KEYS and isinstance(v, str | int)

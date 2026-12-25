@@ -44,6 +44,25 @@ def test_packed_bytes_unpack_to_the_input(method: int, size: int) -> None:
 
 
 @pytest.mark.parametrize("method", [1, 2])
+@pytest.mark.parametrize("size", [1, 2, 3, 8, 17, 18])
+def test_blocks_no_longer_than_the_header_pack_and_unpack(method: int, size: int) -> None:
+    for data in (bytes(size), bytes(range(size))):
+        assert rnc.unpack(rnc.pack(data, method=method, window=rnc.WINDOW[method])) == data
+
+
+def test_an_8_byte_block_writes_the_expected_stream() -> None:
+    block = rnc.pack(bytes(8), method=1, window=0x8000)
+    assert block[:12] == b"RNC\x01" + bytes([0, 0, 0, 8]) + len(block[rnc.HEADER.size :]).to_bytes(4, "big")
+    assert rnc.unpack(block) == bytes(8)
+
+
+@pytest.mark.parametrize("method", [1, 2])
+def test_packer_refuses_no_bytes(method: int) -> None:
+    with pytest.raises(rnc.RncError, match="no bytes"):
+        rnc.pack(b"", method=method, window=rnc.WINDOW[method])
+
+
+@pytest.mark.parametrize("method", [1, 2])
 def test_a_narrow_window_still_unpacks(method: int) -> None:
     data = _mixed(5000, 7)
     assert rnc.unpack(rnc.pack(data, method=method, window=0x400)) == data

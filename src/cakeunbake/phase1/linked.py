@@ -106,6 +106,15 @@ def _region_of(regions: list[Region], address: int) -> Region | None:
     return next((r for r in regions if r.holds(address)), None)
 
 
+def _loaded_bytes(elf: Elf, address: int, size: int) -> bytes:
+    """The bytes the ELF loads at an address, or none when no one section holds them all."""
+    for section in elf.sections:
+        if section.loaded and not section.nobits and section.addr <= address <= section.addr + section.size - size:
+            at = address - section.addr
+            return elf.section_bytes(section)[at : at + size]
+    return b""
+
+
 def read_linked(project: Project, plugin: Plugin, version: Version, program: Program) -> Linked:
     paths = project.linked(version.name)
     if paths is None:
@@ -126,7 +135,8 @@ def read_linked(project: Project, plugin: Plugin, version: Version, program: Pro
         "match": True,
         "version": version.name,
     }
-    regions = [r for r in program.regions if not r.nobits]
+    packed = [p.region for p in program.packed]
+    regions = [r for r in program.regions if not r.nobits] + packed
     strip = f"{project.build.relative_to(project.root).as_posix()}/{version.name}/"
     sections = [
         s for s in read_map(map_path) if not any(s[3].removeprefix(strip).startswith(p) for p in project.skip_objects)
@@ -197,7 +207,11 @@ def read_linked(project: Project, plugin: Plugin, version: Version, program: Pro
         region = _region_of(regions, a)
         if region is None or region.code or not name.startswith(DATA_PREFIXES):
             continue
-        exact.append((a, min(a + n, region.end)))
+        end = min(a + n, region.end)
+        # The image hash does not prove packed data, as the image holds it compressed: compare the bytes themselves.
+        if region in packed and _loaded_bytes(elf, a, end - a) != program.read(a, end - a):
+            continue
+        exact.append((a, end))
     return Linked(units, symbols, rows, runs(exact, 0), verdict)
 
 

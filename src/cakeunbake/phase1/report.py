@@ -10,13 +10,17 @@ Data bytes count exact only where a placed object's data section equals the orig
 
 progress.json is schema 2: one cart per version with the `code`, `data` and `functions` it holds (`matched` is
 exact and fuzzy together), the `blobs` no code or data region covers, and the parsed `header` block the plugin
-reads. docs/map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data
-and header spans by file offset. A tree that names `[report] elf` and `map` has its linked ELF and link map read
-instead: they give the units, symbols, functions and exact data directly (see `phase1/linked.py`). A tree with its own
-build writes `functions.tsv` and `data-exact.json` in these columns, and the report reads them the same way.
-`build/<v>/blobs-decoded.json` lists decoded blob spans as `[start, end]` pairs or `{start, end, name, kind}`
-objects by file offset. They are cut to the bytes no header, code or data covers, count exact, and fill the map
-`blobs` as `[name, start, size, kind]`. A tree that declares blob decoding must have the file for every version.
+reads. `data.packed` is the part of the data held only compressed in the image: it counts as data, but its bytes are
+not bytes of the ROM, so sums over the ROM leave it out. `blobs.decoded` counts bytes an encoder writes again exactly,
+and `blobs.estimate` the bytes only a decoder or token replay accepted.
+
+docs/map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data and header
+spans by file offset. A tree that names `[report] elf` and `map` has its linked ELF and link map read instead: they give
+the units, symbols, functions and exact data directly (see `phase1/linked.py`). A tree with its own build writes
+`functions.tsv` and `data-exact.json` in these columns, and the report reads them the same way.
+`build/<v>/blobs-decoded.json` lists decoded blob spans as `{start, end, name, kind, exact}` objects by file offset.
+They are cut to the bytes no header, code or data covers, exact spans first, and fill the map `blobs` as
+`[name, start, size, kind]`. A tree that declares blob decoding must have the file for every version.
 A tree that does not may leave it out.
 """
 
@@ -124,55 +128,66 @@ def _offset(value: Any, where: str) -> int:
     return value
 
 
-def read_decoded(path: Path, head: int, rom_size: int, taken: list[tuple[int, int]]) -> list[list[Any]]:
-    """The decoded blob entries `[name, start, size, kind]` of `blobs-decoded.json`, or none when the file is absent.
+@dataclass(frozen=True)
+class Decoded:
+    """The decoded blob entries `[name, start, size, kind]`, apart by how far they are proven."""
 
-    Each entry is a `[start, end]` pair or an object with `start`, `end`, `name` and `kind`, by ROM byte offset.
-    Every span is clamped to [head, rom_size], cut by the merged `taken` ranges (code and data) and by the entries
-    before it, so no decoded byte overlaps another region or counts twice.
+    exact: list[list[Any]]
+    estimate: list[list[Any]]
+
+
+def _entry(item: Any, where: str) -> tuple[int, int, str, str, bool]:
+    if not isinstance(item, dict):
+        raise ProjectError(f"{where} must be an object")
+    missing = [k for k in ("start", "end", "name", "kind", "exact") if k not in item]
+    if missing:
+        raise ProjectError(f"{where} lacks {', '.join(missing)}")
+    start, end = _offset(item["start"], where), _offset(item["end"], where)
+    name, kind, exact = item["name"], item["kind"], item["exact"]
+    if not isinstance(name, str) or not name or not isinstance(kind, str) or not kind:
+        raise ProjectError(f"{where} needs a non empty name and kind")
+    if not isinstance(exact, bool):
+        raise ProjectError(f"{where} needs exact true or false")
+    if end < start:
+        raise ProjectError(f"{where} ends before it starts")
+    return start, end, name, kind, exact
+
+
+def _joined(entries: list[list[Any]]) -> list[list[Any]]:
+    """The entries in ROM order, neighbours of one name and kind joined."""
+    out: list[list[Any]] = []
+    for e in sorted(entries, key=lambda e: (e[1], e[0])):
+        last = out[-1] if out else None
+        if last and last[0] == e[0] and last[3] == e[3] and last[1] + last[2] == e[1]:
+            last[2] += e[2]
+        else:
+            out.append(e)
+    return out
+
+
+def read_decoded(path: Path, head: int, rom_size: int, taken: list[tuple[int, int]]) -> Decoded:
+    """The decoded blob entries of `blobs-decoded.json`, or none when the file is absent.
+
+    Each entry is an object with `start`, `end`, `name`, `kind` and `exact`, by ROM byte offset. Every span is clamped
+    to [head, rom_size], cut by the merged `taken` ranges (code and data) and by the spans claimed before it, exact
+    entries first, so no decoded byte overlaps another region or counts twice.
     """
     if not path.is_file():
-        return []
+        return Decoded([], [])
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ProjectError(f"{path} is not valid JSON: {exc}") from exc
     if not isinstance(raw, list):
-        raise ProjectError(f"{path} must be a JSON list of [start, end] pairs or objects")
-    out: list[list[Any]] = []
+        raise ProjectError(f"{path} must be a JSON list of objects")
+    entries = [_entry(item, f"{path} entry {i}") for i, item in enumerate(raw)]
+    out: dict[bool, list[list[Any]]] = {True: [], False: []}
     claimed = list(taken)
-    for i, item in enumerate(raw):
-        where = f"{path} entry {i}"
-        if isinstance(item, list):
-            if len(item) != 2:
-                raise ProjectError(f"{where} must be a [start, end] pair")
-            start, end = _offset(item[0], where), _offset(item[1], where)
-            name, kind = f"blob_{start:08X}", "blob"
-        elif isinstance(item, dict):
-            missing = [k for k in ("start", "end", "name", "kind") if k not in item]
-            if missing:
-                raise ProjectError(f"{where} lacks {', '.join(missing)}")
-            start, end = _offset(item["start"], where), _offset(item["end"], where)
-            name, kind = item["name"], item["kind"]
-            if not isinstance(name, str) or not name or not isinstance(kind, str) or not kind:
-                raise ProjectError(f"{where} needs a non empty name and kind")
-        else:
-            raise ProjectError(f"{where} must be a [start, end] pair or an object")
-        if end < start:
-            raise ProjectError(f"{where} ends before it starts")
+    for start, end, name, kind, exact in sorted(entries, key=lambda e: not e[4]):
         pieces = _subtract(merge([(start, min(end, rom_size))], head), claimed)
-        for a, b in pieces:
-            out.append([name, a, b - a, kind])
+        out[exact].extend([name, a, b - a, kind] for a, b in pieces)
         claimed = merge([*claimed, *pieces])
-    out.sort(key=lambda e: (e[1], e[0]))
-    merged: list[list[Any]] = []
-    for e in out:
-        last = merged[-1] if merged else None
-        if last and last[0] == e[0] and last[3] == e[3] and last[1] + last[2] == e[1]:
-            last[2] += e[2]
-        else:
-            merged.append(e)
-    return merged
+    return Decoded(_joined(out[True]), _joined(out[False]))
 
 
 def _bucket(exact: int, fuzzy: int, total: int) -> dict[str, int]:
@@ -258,20 +273,27 @@ def measure(
     code_spans = merge([(r.offset, r.offset + r.size) for r in program.code_regions()], head)
     data_spans = merge([(r.offset, r.offset + r.size) for r in program.regions if not r.code and not r.nobits], head)
     code_total = sum(b - a for a, b in code_spans)
-    data_total = sum(b - a for a, b in data_spans)
+    rom_data_total = sum(b - a for a, b in data_spans)
+    packed = [(p.region.vaddr, p.region.end) for p in program.packed]
+    packed_total = sum(b - a for a, b in packed)
+    packed_done = sum(max(0, min(b, d) - max(a, c)) for a, b in data_exact for c, d in packed)
+    data_total = rom_data_total + packed_total
     data_done = sum(b - a for a, b in data_exact)
-    blobs_total = max(0, len(program.data) - head - code_total - data_total)
+    blobs_total = max(0, len(program.data) - head - code_total - rom_data_total)
     decoded_file = build_dir / "blobs-decoded.json"
     if project.blobs_declared and not decoded_file.is_file():
         raise ProjectError(
             f"{decoded_file} is not there: this project declares blob decoding, run its blob decoders "
             "(make blobs-decoded) before cakeunbake report"
         )
-    blob_entries = read_decoded(decoded_file, head, len(program.data), merge([*code_spans, *data_spans]))
-    blobs_done = sum(int(e[2]) for e in blob_entries)
-    if blobs_done > blobs_total:
-        raise ProjectError(f"{build_dir / 'blobs-decoded.json'} decodes {blobs_done} of {blobs_total} blob bytes")
-    exact_spans.extend((int(e[1]), int(e[1]) + int(e[2])) for e in blob_entries)
+    decoded = read_decoded(decoded_file, head, len(program.data), merge([*code_spans, *data_spans]))
+    blobs_done = sum(int(e[2]) for e in decoded.exact)
+    blobs_estimate = sum(int(e[2]) for e in decoded.estimate)
+    if blobs_done + blobs_estimate > blobs_total:
+        raise ProjectError(f"{decoded_file} decodes {blobs_done + blobs_estimate} of {blobs_total} blob bytes")
+    exact_spans.extend((int(e[1]), int(e[1]) + int(e[2])) for e in decoded.exact)
+    fuzzy_spans.extend((int(e[1]), int(e[1]) + int(e[2])) for e in decoded.estimate)
+    blob_entries = sorted([*decoded.exact, *decoded.estimate], key=lambda e: (e[1], e[0]))
     facts = dict(version.facts)
     sha256 = facts.get("sha256") or hashlib.sha256(program.data).hexdigest()
     cart_id = str(header.get("game_id", version.name))
@@ -284,9 +306,9 @@ def measure(
         **({"kind": plugin.report_kind} if plugin.report_kind else {}),
         "rom_size": len(program.data),
         "code": _bucket(code["exact"], code["fuzzy"], code_total),
-        "data": _bucket(data_done, 0, data_total),
+        "data": {**_bucket(data_done, 0, data_total), "packed": {"exact": packed_done, "total": packed_total}},
         "functions": _bucket(count["exact"], count["fuzzy"], len(rows)),
-        "blobs": {"decoded": blobs_done, "total": blobs_total},
+        "blobs": {"decoded": blobs_done, "estimate": blobs_estimate, "total": blobs_total},
         "header": header,
         "image": plugin.image_name(version, program),
         "sha256": sha256,
@@ -565,10 +587,12 @@ def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) 
 
     def exact_bytes(e: dict[str, Any]) -> int:
         platform = int(e.get("header", {}).get("bytes", 0))
-        return platform + int(e["code"]["exact"]) + int(e["data"]["exact"]) + int(e["blobs"]["decoded"])
+        rom_data = int(e["data"]["exact"]) - int(e["data"]["packed"]["exact"])
+        return platform + int(e["code"]["exact"]) + rom_data + int(e["blobs"]["decoded"])
 
     def reach_bytes(e: dict[str, Any]) -> int:
-        return exact_bytes(e) + int(e["code"]["fuzzy"]) + int(e["data"]["fuzzy"])
+        fuzzy = int(e["code"]["fuzzy"]) + int(e["data"]["fuzzy"])
+        return exact_bytes(e) + fuzzy + int(e["blobs"]["estimate"])
 
     def total_bytes(e: dict[str, Any]) -> int:
         return int(e["rom_size"])
@@ -611,7 +635,7 @@ def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) 
             row("code", 9, int(code["exact"]), int(code["exact"]) + int(code["fuzzy"]), int(code["total"])),
             row("data", 9, int(data["exact"]), int(data["exact"]) + int(data["fuzzy"]), int(data["total"])),
             row("functions", 9, int(funcs["exact"]), int(funcs["exact"]) + int(funcs["fuzzy"]), int(funcs["total"])),
-            row("blobs", 9, int(blobs["decoded"]), int(blobs["decoded"]), int(blobs["total"])),
+            row("blobs", 9, int(blobs["decoded"]), int(blobs["decoded"]) + int(blobs["estimate"]), int(blobs["total"])),
         ]
         block.append("")
         block.append(f"| {head}{desc} SHA256 `{sha256}` |")

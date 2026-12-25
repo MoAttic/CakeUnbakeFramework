@@ -324,8 +324,8 @@ def pack(data: bytes, *, method: int, window: int) -> bytes:
         raise RncError(f"there is no method {method}")
     if not 0x400 <= window <= WINDOW[method]:
         raise RncError(f"method {method} takes a window of 0x400 to {WINDOW[method]:#x}, not {window:#x}")
-    if len(data) <= HEADER.size:
-        raise RncError(f"the packer takes more than {HEADER.size} bytes")
+    if not data:
+        raise RncError("there are no bytes to pack")
     chunks = _Parser(data, method, window).chunks()
     writer = _Writer(16 if method == 1 else 8)
     writer.bit(0)  # not locked

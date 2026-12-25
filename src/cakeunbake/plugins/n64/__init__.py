@@ -3,7 +3,8 @@
 A ROM comes in three word orders. The z64 order is the order of record and the other two are turned into it with
 the turn named in the report, so the hash of record (SHA-1) is always taken over z64 bytes. The cartridge holds no
 section table: the project file names the segments of each version, and without them the code after the boot
-block reads as one region that loads at the entry point.
+block reads as one region that loads at the entry point. A data segment that exists only inside an RNC block names
+the block by `rnc`, and is unpacked with both CRCs checked.
 """
 
 from __future__ import annotations
@@ -11,8 +12,9 @@ from __future__ import annotations
 import struct
 from typing import Any, ClassVar
 
+from cakeunbake.codecs import rnc
 from cakeunbake.plugin import Abi, Library, Plugin, PluginError
-from cakeunbake.program import Program, Region
+from cakeunbake.program import Packed, Program, Region
 from cakeunbake.project import Version
 
 Z64 = 0x80371240
@@ -49,6 +51,29 @@ def to_z64(data: bytes) -> tuple[bytes, str]:
         words = struct.unpack(f"<{count}I", data[: count * 4])
         return struct.pack(f">{count}I", *words) + data[count * 4 :], "n64"
     raise PluginError(f"the first word 0x{first:08x} is no cartridge ROM order")
+
+
+def unpack_packed(data: bytes, version: Version, regions: list[Region]) -> list[Packed]:
+    """The data segments of a version that are held in RNC blocks of the z64 image."""
+    blocks: dict[int, bytes] = {}
+    out: list[Packed] = []
+    taken = list(regions)
+    for segment in version.packed:
+        if segment.rnc not in blocks:
+            try:
+                blocks[segment.rnc] = rnc.unpack(data[segment.rnc :])
+            except rnc.RncError as error:
+                raise PluginError(f"segment {segment.name}: RNC block at 0x{segment.rnc:x}: {error}") from error
+        block = blocks[segment.rnc]
+        if segment.at + segment.size > len(block):
+            raise PluginError(f"segment {segment.name} lies outside the {len(block)} unpacked bytes of its block")
+        region = Region(segment.name, segment.rnc, segment.vram, segment.size, code=False, nobits=True)
+        clash = next((r for r in taken if r.vaddr < region.end and region.vaddr < r.end), None)
+        if clash is not None:
+            raise PluginError(f"segment {segment.name} loads over segment {clash.name}")
+        taken.append(region)
+        out.append(Packed(region, block[segment.at : segment.at + segment.size]))
+    return out
 
 
 class N64Plugin(Plugin):
@@ -129,7 +154,15 @@ class N64Plugin(Plugin):
             ("entry point", f"0x{entry:08x}"),
             ("checksum", f"0x{struct.unpack_from('>I', data, 0x10)[0]:08x}"),
         ]
-        return Program(name=title or "cartridge", data=data, little=False, entry=entry, regions=regions, facts=facts)
+        return Program(
+            name=title or "cartridge",
+            data=data,
+            little=False,
+            entry=entry,
+            regions=regions,
+            facts=facts,
+            packed=unpack_packed(data, version, regions),
+        )
 
 
 plugin = N64Plugin()

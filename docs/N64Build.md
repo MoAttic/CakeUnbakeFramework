@@ -46,8 +46,29 @@ image = "Game.z64"
 
 A version with neither is refused.
 
+## Packed data segments
+
+Program data that the cartridge holds only inside an RNC block is a segment of its own. It takes exactly these keys.
+
+```toml
+[[version.segment]]
+name = "main_data"
+rnc = 0x783690      # ROM offset of the RNC block header
+at = 0xB4A6C        # first byte of the segment in the unpacked block
+size = 0x43404
+vram = 0x800B5D6C
+code = false
+```
+
+The plugin unpacks the block with both CRCs checked. The report counts the segment in the data `total` and `exact`, and again under `data.packed`. Those bytes are not bytes of the ROM, so the `all` row and the blob total leave them out.
+
 ## Decoded blobs
 
-`cakeunbake blobs-decoded TABLE [--version V]` writes `build/<v>/blobs-decoded.json` from a TOML table of decoded blob rows. The table holds `schema = 1` and one `[blob.<name>]` per row with `state`, `type` and `rom.<version>` ranges. The report counts those spans as decoded blob bytes.
+`cakeunbake blobs-decoded TABLE [--version V]` writes `build/<v>/blobs-decoded.json` from a TOML table of decoded blob rows. The table holds `schema = 1` and one `[blob.<name>]` per row with `state`, `type`, `exact` and `rom.<version>` ranges.
+
+The file is a list of `{start, end, name, kind, exact}` objects. Any other entry is refused.
+
+- `exact = true`: an encoder writes the same bytes again from the decoded content. The report counts these as `blobs.decoded`.
+- `exact = false`: a decoder or a token replay accepted the bytes. The report counts these as `blobs.estimate` and shows them as the `~` share of the blobs bar.
 
 A tree declares blob decoding with a `blobs-decoded` target in its `Makefile`, or with `blobs_decoded = true` under `[report]`. `cakeunbake report` then stops with an error when any version lacks `build/<v>/blobs-decoded.json`, and writes nothing.

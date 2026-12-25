@@ -135,8 +135,10 @@ def parse_progress(raw: dict[str, Any]) -> Metrics | None:
             f_m = int(f_obj.get("exact", f_obj.get("matched", 0)))
             f_t = int(f_obj.get("total", 0))
             rom_sz = int(cart.get("rom_size", 0))
-            all_matched += hdr + c_m + d_m + b_m
-            all_total += rom_sz if rom_sz > 0 else (hdr + c_t + d_t + b_t)
+            # Packed data has no ROM bytes of its own. Snapshots from before it was measured hold none.
+            packed = d_obj.get("packed") or {}
+            all_matched += hdr + c_m + d_m - int(packed.get("exact", 0)) + b_m
+            all_total += rom_sz if rom_sz > 0 else (hdr + c_t + d_t - int(packed.get("total", 0)) + b_t)
 
         code_matched += c_m
         code_total += c_t

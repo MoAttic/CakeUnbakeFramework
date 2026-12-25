@@ -207,6 +207,7 @@ TABLE = """schema = 1
 [blob.alpha]
 state = "decoded"
 type = "texture"
+exact = true
 rom.us = [[0x1050, 0x1060], [0x1070, 0x1080]]
 
 [blob.beta]
@@ -217,6 +218,7 @@ rom.us = [[0x1060, 0x1070]]
 [blob.gamma]
 state = "decoded"
 type = "audio"
+exact = false
 rom.eu = [[0x1000, 0x1010]]
 """
 
@@ -226,8 +228,8 @@ def test_blobs_decoded_writes_the_spans_of_the_decoded_rows(n64_tree: Tree, caps
     assert go(n64_tree, "blobs-decoded", "blobs.toml") == 0
     written = json.loads((n64_tree.root / "build" / "us" / "blobs-decoded.json").read_text())
     assert written == [
-        {"start": 0x1050, "end": 0x1060, "name": "alpha", "kind": "texture"},
-        {"start": 0x1070, "end": 0x1080, "name": "alpha", "kind": "texture"},
+        {"start": 0x1050, "end": 0x1060, "name": "alpha", "kind": "texture", "exact": True},
+        {"start": 0x1070, "end": 0x1080, "name": "alpha", "kind": "texture", "exact": True},
     ]
     assert "decoded us: 2 decoded spans, 32 distinct bytes" in capsys.readouterr().out
 
@@ -238,8 +240,12 @@ def test_blobs_decoded_writes_the_spans_of_the_decoded_rows(n64_tree: Tree, caps
         ("schema = 2\n", "has an unknown schema"),
         ('schema = 1\n[blob.a]\nstate = "decoded"\nrom.us = [[0, 4]]\n', "row a has no type"),
         ('schema = 1\n[blob.a]\nstate = "decoded"\ntype = "t"\nrom.us = []\n', "row a names no range for us"),
-        ('schema = 1\n[blob.a]\nstate = "decoded"\ntype = "t"\nrom.us = [[0, 99999999]]\n', "outside the"),
-        ('schema = 1\n[blob.a]\nstate = "decoded"\ntype = "t"\nrom.us = [[8, 4]]\n', "outside the"),
+        ('schema = 1\n[blob.a]\nstate = "decoded"\ntype = "t"\nrom.us = [[0, 4]]\n', "row a says no exact"),
+        (
+            'schema = 1\n[blob.a]\nstate = "decoded"\ntype = "t"\nexact = true\nrom.us = [[0, 99999999]]\n',
+            "outside the",
+        ),
+        ('schema = 1\n[blob.a]\nstate = "decoded"\ntype = "t"\nexact = true\nrom.us = [[8, 4]]\n', "outside the"),
     ],
 )
 def test_blobs_decoded_stops_with_the_row_named(

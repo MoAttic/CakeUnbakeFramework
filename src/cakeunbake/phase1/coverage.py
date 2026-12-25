@@ -254,7 +254,7 @@ def data_coverage(
         return DataCoverage(len(data_units), unmapped, unplaced)
     spans = _merged([(u.start, u.end) for u in data_units if not u.path.startswith("unmapped/")])
     total = mapped = 0
-    for region in program.regions:
+    for region in [*program.regions, *(p.region for p in program.packed)]:
         if region.code or region.size <= 0:
             continue
         cuts: list[tuple[int, int]] = []

@@ -26,6 +26,17 @@ class Region:
         return self.vaddr <= vaddr < self.vaddr + self.size
 
 
+@dataclass(frozen=True)
+class Packed:
+    """Program data the image holds only compressed: the region it loads as and its unpacked bytes.
+
+    The region is `nobits`, as it has no bytes of the image of its own: `offset` is where the compressed block starts.
+    """
+
+    region: Region
+    data: bytes
+
+
 @dataclass
 class Program:
     """What the framework reads and rebuilds. `data` is the whole image whose hash is the hash of record."""
@@ -38,6 +49,7 @@ class Program:
     elf: Elf | None = None
     facts: list[tuple[str, str]] = field(default_factory=list)
     container: list[tuple[str, int, str]] = field(default_factory=list)
+    packed: list[Packed] = field(default_factory=list)
 
     def region_at(self, vaddr: int) -> Region | None:
         return next((r for r in self.regions if r.holds(vaddr)), None)
@@ -49,6 +61,10 @@ class Program:
         return region.offset + vaddr - region.vaddr
 
     def read(self, vaddr: int, size: int) -> bytes:
+        for packed in self.packed:
+            if packed.region.holds(vaddr):
+                at = vaddr - packed.region.vaddr
+                return packed.data[at : at + size]
         offset = self.offset_of(vaddr)
         if offset is None:
             raise ValueError(f"0x{vaddr:08x} is in no region with bytes")

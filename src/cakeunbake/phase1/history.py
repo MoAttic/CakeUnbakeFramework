@@ -135,10 +135,16 @@ def parse_progress(raw: dict[str, Any]) -> Metrics | None:
             f_m = int(f_obj.get("exact", f_obj.get("matched", 0)))
             f_t = int(f_obj.get("total", 0))
             rom_sz = int(cart.get("rom_size", 0))
-            # Packed data has no ROM bytes of its own. Snapshots from before it was measured hold none.
-            packed = d_obj.get("packed") or {}
-            all_matched += hdr + c_m + d_m - int(packed.get("exact", 0)) + b_m
-            all_total += rom_sz if rom_sz > 0 else (hdr + c_t + d_t - int(packed.get("total", 0)) + b_t)
+            # Packed code and data have no ROM bytes of their own, their compressed blocks do. Snapshots from
+            # before these were measured hold none.
+            c_packed = c_obj.get("packed") or {}
+            d_packed = d_obj.get("packed") or {}
+            blocks = cart.get("packed_rom") or {}
+            unpacked_m = int(c_packed.get("exact", 0)) + int(d_packed.get("exact", 0))
+            unpacked_t = int(c_packed.get("total", 0)) + int(d_packed.get("total", 0))
+            all_matched += hdr + c_m + d_m - unpacked_m + int(blocks.get("exact", 0)) + b_m
+            parts = hdr + c_t + d_t - unpacked_t + int(blocks.get("total", 0)) + b_t
+            all_total += rom_sz if rom_sz > 0 else parts
 
         code_matched += c_m
         code_total += c_t

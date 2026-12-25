@@ -143,7 +143,7 @@ def test_report_reads_the_elf_and_map_without_any_tables(n64_tree: Tree) -> None
     assert entry["units"] == {"total": 2, "unmapped": 0}
     assert not (root / "versions" / "us" / "units.tsv").exists()
     assert not (root / "build" / "us" / "functions.tsv").exists()
-    doc = json.loads((root / "docs" / "map-us.json").read_text())
+    doc = json.loads((root / "docs" / "Artifacts" / "map-us.json").read_text())
     assert [f[0] for f in doc["fns"]] == ["PlayerUpdate", "PlayerHelper"]
     assert doc["fns"][0][4:] == ["src/game.c", 1]
 

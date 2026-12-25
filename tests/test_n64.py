@@ -147,8 +147,8 @@ def test_n64_end_to_end(n64_tree: Tree) -> None:
     assert f"us (NSYE, North America). SHA256 `{entry['sha256']}`" in readme
     assert "<img " not in readme
     assert "|---|" in readme.splitlines()
-    assert (root / "docs" / "overview-us.svg").read_text().startswith("<svg")
-    doc = json.loads((root / "docs" / "map-us.json").read_text())
+    assert (root / "docs" / "Artifacts" / "overview-us.svg").read_text().startswith("<svg")
+    doc = json.loads((root / "docs" / "Artifacts" / "map-us.json").read_text())
     assert [f[0] for f in doc["fns"]] == ["PlayerUpdate", "PlayerHelper", "EnemyThink", "osInitialize"]
     assert doc["fns"][0][3:] == [100.0, "src/game/player.c", 8]
 

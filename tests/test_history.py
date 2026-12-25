@@ -6,7 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from cakeunbake.phase1.history import extract_history, format_json, format_markdown
+from cakeunbake.phase1.history import extract_history, format_json, format_markdown, parse_progress
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -102,3 +102,18 @@ def test_parse_canonical_report_schema(tmp_path: Path) -> None:
     assert entries[0].code_pct == 50.0
     assert entries[0].funcs_pct == 50.0
     assert entries[0].all_pct == 15.0
+
+
+def test_compressed_blocks_count_as_their_rom_bytes() -> None:
+    cart = {
+        "header": {"bytes": 1000},
+        "code": {"exact": 500, "total": 1000, "packed": {"exact": 200, "total": 400}},
+        "data": {"exact": 300, "total": 600, "packed": {"exact": 100, "total": 200}},
+        "packed_rom": {"exact": 150, "total": 300},
+        "blobs": {"decoded": 0, "total": 700},
+    }
+    for extra in ({"rom_size": 3000}, {}):
+        got = parse_progress({"schema": 2, "carts": [{**cart, **extra}]})
+        assert got is not None
+        assert (got.all_matched, got.all_total) == (1650, 3000)
+        assert (got.code_matched, got.code_total) == (500, 1000)

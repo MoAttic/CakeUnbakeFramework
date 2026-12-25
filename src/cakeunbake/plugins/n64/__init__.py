@@ -3,7 +3,7 @@
 A ROM comes in three word orders. The z64 order is the order of record and the other two are turned into it with
 the turn named in the report, so the hash of record (SHA-1) is always taken over z64 bytes. The cartridge holds no
 section table: the project file names the segments of each version, and without them the code after the boot
-block reads as one region that loads at the entry point. A data segment that exists only inside an RNC block names
+block reads as one region that loads at the entry point. A segment that exists only inside an RNC block names
 the block by `rnc`, and is unpacked with both CRCs checked.
 """
 
@@ -32,6 +32,8 @@ COUNTRIES = {
     "P": "Europe",
     "S": "Spain",
     "U": "Australia",
+    "X": "Europe",
+    "Y": "Europe",
 }
 
 
@@ -53,27 +55,30 @@ def to_z64(data: bytes) -> tuple[bytes, str]:
     raise PluginError(f"the first word 0x{first:08x} is no cartridge ROM order")
 
 
-def unpack_packed(data: bytes, version: Version, regions: list[Region]) -> list[Packed]:
-    """The data segments of a version that are held in RNC blocks of the z64 image."""
+def unpack_packed(data: bytes, version: Version, regions: list[Region]) -> tuple[list[Packed], list[tuple[int, int]]]:
+    """The segments of a version that are held in RNC blocks of the z64 image, and the image span of each block."""
     blocks: dict[int, bytes] = {}
+    spans: dict[int, tuple[int, int]] = {}
     out: list[Packed] = []
     taken = list(regions)
     for segment in version.packed:
         if segment.rnc not in blocks:
             try:
                 blocks[segment.rnc] = rnc.unpack(data[segment.rnc :])
+                block_size = rnc.stream_size(data[segment.rnc :])
             except rnc.RncError as error:
                 raise PluginError(f"segment {segment.name}: RNC block at 0x{segment.rnc:x}: {error}") from error
+            spans[segment.rnc] = (segment.rnc, segment.rnc + block_size)
         block = blocks[segment.rnc]
         if segment.at + segment.size > len(block):
             raise PluginError(f"segment {segment.name} lies outside the {len(block)} unpacked bytes of its block")
-        region = Region(segment.name, segment.rnc, segment.vram, segment.size, code=False, nobits=True)
+        region = Region(segment.name, segment.rnc, segment.vram, segment.size, code=segment.code, nobits=True)
         clash = next((r for r in taken if r.vaddr < region.end and region.vaddr < r.end), None)
         if clash is not None:
             raise PluginError(f"segment {segment.name} loads over segment {clash.name}")
         taken.append(region)
         out.append(Packed(region, block[segment.at : segment.at + segment.size]))
-    return out
+    return out, sorted(spans.values())
 
 
 class N64Plugin(Plugin):
@@ -154,6 +159,7 @@ class N64Plugin(Plugin):
             ("entry point", f"0x{entry:08x}"),
             ("checksum", f"0x{struct.unpack_from('>I', data, 0x10)[0]:08x}"),
         ]
+        packed, packed_spans = unpack_packed(data, version, regions)
         return Program(
             name=title or "cartridge",
             data=data,
@@ -161,7 +167,8 @@ class N64Plugin(Plugin):
             entry=entry,
             regions=regions,
             facts=facts,
-            packed=unpack_packed(data, version, regions),
+            packed=packed,
+            packed_spans=packed_spans,
         )
 
 

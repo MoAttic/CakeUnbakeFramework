@@ -28,7 +28,7 @@ class Region:
 
 @dataclass(frozen=True)
 class Packed:
-    """Program data the image holds only compressed: the region it loads as and its unpacked bytes.
+    """Program code or data the image holds only compressed: the region it loads as and its unpacked bytes.
 
     The region is `nobits`, as it has no bytes of the image of its own: `offset` is where the compressed block starts.
     """
@@ -50,6 +50,8 @@ class Program:
     facts: list[tuple[str, str]] = field(default_factory=list)
     container: list[tuple[str, int, str]] = field(default_factory=list)
     packed: list[Packed] = field(default_factory=list)
+    packed_spans: list[tuple[int, int]] = field(default_factory=list)
+    """The image spans `[start, end)` of the compressed blocks that hold `packed`."""
 
     def region_at(self, vaddr: int) -> Region | None:
         return next((r for r in self.regions if r.holds(vaddr)), None)

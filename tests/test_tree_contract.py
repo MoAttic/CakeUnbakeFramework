@@ -138,7 +138,8 @@ def site_progress(progress: dict[str, Any]) -> None:
             for field in ("release", "name", "game_id", "country"):
                 assert isinstance(header[field], str), field
         rom_data = cart["data"]["total"] - cart["data"]["packed"]["total"]
-        whole = cart["code"]["total"] + rom_data + blobs["total"] + header["bytes"]
+        rom_code = cart["code"]["total"] - cart["code"]["packed"]["total"]
+        whole = rom_code + rom_data + cart["packed_rom"]["total"] + blobs["total"] + header["bytes"]
         assert whole <= cart["rom_size"]
 
 
@@ -175,7 +176,7 @@ def test_the_n64_report_passes_the_site_reader(n64_tree: Tree) -> None:
     code = cart["code"]
     assert code["total"] == 0x50 and code["matched"] == code["exact"] + code["fuzzy"]
     assert cart["blobs"]["total"] == cart["rom_size"] - 0x1000 - 0x50 - cart["data"]["total"]
-    doc = json.loads((root / "docs" / "map-us.json").read_text())
+    doc = json.loads((root / "docs" / "Artifacts" / "map-us.json").read_text())
     site_map(doc)
     assert doc["spans"]["platform"] == [[0, 0x1000]]
     assert doc["spans"]["data"][0][0] == 0x1050
@@ -198,7 +199,7 @@ def test_the_ps2_report_passes_the_site_reader(ps2_tree: Tree) -> None:
     assert (header["name"], header["country"], header["release"]) == ("Synthetic2", "North America", "1.00")
     assert header["bytes"] == 52 + 32 * header["segments"]
     assert cart["data"]["exact"] == 8 and cart["functions"]["matched"] == 2
-    site_map(json.loads((root / "docs" / "map-us.json").read_text()))
+    site_map(json.loads((root / "docs" / "Artifacts" / "map-us.json").read_text()))
 
 
 def test_the_ps2_report_refuses_a_version_without_country(ps2_tree: Tree, capsys: pytest.CaptureFixture[str]) -> None:
@@ -328,3 +329,27 @@ def test_renameproof_refuses_an_own_build_that_writes_no_image(n64_tree: Tree) -
     with pytest.raises(ProjectError, match=r"us\.z64 is not there after .*own_build\.py: the proof command writes it"):
         renameproof(load(root), n64, root / "recipes" / "main.toml")
     assert (root / "versions" / "us" / "symbols.tsv").read_text() == symbols_before
+
+
+# Phase 0, before any build table.
+
+
+def test_a_phase_zero_tree_reports_without_build_tables(n64_tree: Tree) -> None:
+    root = n64_tree.root
+    toml = root / "cakeunbake.toml"
+    toml.write_text(toml.read_text() + "\n[guard]\nphase = 0\n")
+    assert run_n64(n64_tree, "report") == 0
+    cart = json.loads((root / "progress.json").read_text())["carts"][0]
+    assert cart["functions"] == {"matched": 0, "exact": 0, "fuzzy": 0, "total": 0}
+    assert cart["data"]["exact"] == 0 and cart["units"] == {"total": 0, "unmapped": 0}
+    assert cart["code"]["total"] == 0x50
+
+
+@pytest.mark.parametrize("claim", ["", "\n[guard]\nphase = 1\n"])
+def test_a_tree_past_phase_zero_needs_its_build_tables(
+    n64_tree: Tree, claim: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    toml = n64_tree.root / "cakeunbake.toml"
+    toml.write_text(toml.read_text() + claim)
+    assert run_n64(n64_tree, "report") == 1
+    assert "functions.tsv is not there" in capsys.readouterr().err

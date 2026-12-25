@@ -5,7 +5,8 @@ A tree that links its own image names `[report] elf` and `[report] map` in `cake
 instead of from `versions/<v>/units.tsv`, `symbols.tsv`, `build/<v>/functions.tsv` and `data-exact.json`.
 
 A function counts exact only because the whole rebuilt image hashes to the hash of record, so a differing image stops
-the run. Nothing is guessed: a function that no object of the link map holds stops the run with its name.
+the run. That hash does not prove packed code or data, which are exact only where their own bytes equal.
+Nothing is guessed: a function that no object of the link map holds stops the run with its name.
 """
 
 from __future__ import annotations
@@ -183,6 +184,10 @@ def read_linked(project: Project, plugin: Plugin, version: Version, program: Pro
             if unit is None:
                 raise ProjectError(f"function {sym.name} at 0x{sym.value:08x} is in no object of {map_path}")
             source = unit if (project.root / unit).is_file() else ""
+            # The image hash does not prove packed code, as the image holds it compressed: compare the bytes themselves.
+            proven = region not in packed or _loaded_bytes(elf, sym.value, sym.size) == program.read(
+                sym.value, sym.size
+            )
             symbols.append(Symbol(sym.name, sym.value, sym.size, "func", unit))
             rows.append(
                 {
@@ -190,8 +195,8 @@ def read_linked(project: Project, plugin: Plugin, version: Version, program: Pro
                     "address": f"0x{sym.value:08x}",
                     "size": str(sym.size),
                     "unit": unit,
-                    "state": "exact",
-                    "score": "1.0",
+                    "state": "exact" if proven else "unmatched",
+                    "score": "1.0" if proven else "0.0",
                     "source": source,
                     "reason": "",
                 }

@@ -11,7 +11,7 @@ from conftest import Tree, seed_n64_build, seed_n64_map
 from test_n64 import PLAYER_C, PLAYER_H
 from test_n64 import run as run_n64
 
-from cakeunbake.phase1.report import END, START, bar, readme_block, row
+from cakeunbake.phase1.report import END, START, art_dir, bar, readme_block, readme_block_from_carts, row
 from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import Project, Version, load
 
@@ -53,7 +53,14 @@ def _cart(
         "id": game_id,
         "version": version,
         "rom_size": rom_size,
-        "code": {"matched": code[0] + code[1], "exact": code[0], "fuzzy": code[1], "total": code[2]},
+        "code": {
+            "matched": code[0] + code[1],
+            "exact": code[0],
+            "fuzzy": code[1],
+            "total": code[2],
+            "packed": {"exact": 0, "fuzzy": 0, "total": 0},
+        },
+        "packed_rom": {"exact": 0, "fuzzy": 0, "total": 0},
         "data": {
             "matched": data[0] + data[1],
             "exact": data[0],
@@ -139,10 +146,8 @@ def test_readme_block_canonical_zero_pipe_table_layout(tmp_path: Path) -> None:
 
     # Overview SVG immediately after top <pre>, separated by one blank line, linked with anchor
     assert lines[2] == ""
-    assert (
-        lines[3]
-        == '<a href="https://example.org/map/#demo-us-2.0"><img src="docs/overview-us-2.0.svg" width="720"></a>'
-    )
+    image = '<img src="docs/Artifacts/overview-us-2.0.svg" width="720">'
+    assert lines[3] == f'<a href="https://example.org/map/#demo-us-2.0">{image}</a>'
 
     # Per-version single column table: header row, separator row, then the <pre> row
     assert lines[4] == ""
@@ -166,13 +171,16 @@ def test_readme_block_map_link_variants(tmp_path: Path) -> None:
     assert "<img " not in plain
 
     with_link_only = readme_block(_project(tmp_path, ["us"], map_link="https://example.org/nrw/"), n64, [cart])
-    assert '<a href="https://example.org/nrw/"><img src="docs/overview-us.svg" width="720"></a>' in with_link_only
+    assert (
+        '<a href="https://example.org/nrw/"><img src="docs/Artifacts/overview-us.svg" width="720"></a>'
+        in with_link_only
+    )
 
     with_hash_already = readme_block(
         _project(tmp_path, ["us"], map_link="https://example.org/map/#custom", map_repo="nrw"), n64, [cart]
     )
     assert (
-        '<a href="https://example.org/map/#custom"><img src="docs/overview-us.svg" width="720"></a>'
+        '<a href="https://example.org/map/#custom"><img src="docs/Artifacts/overview-us.svg" width="720"></a>'
         in with_hash_already
     )
 
@@ -216,6 +224,39 @@ def test_project_report_fields_and_measure_facts(n64_tree: Tree) -> None:
     assert cart["description"] == "Synthetic NTSC cart."
 
     readme = (root / "README.md").read_text()
-    assert '<a href="https://example.org/map/#synth-us"><img src="docs/overview-us.svg" width="720"></a>' in readme
+    assert (
+        '<a href="https://example.org/map/#synth-us"><img src="docs/Artifacts/overview-us.svg" width="720"></a>'
+        in readme
+    )
     assert f"us (NUS-NSYE-0, USA). Synthetic NTSC cart. SHA256 `{expected_sha256}`" in readme
     assert "|---|" in readme.splitlines()
+
+
+def test_bar_uses_whole_numbers_only() -> None:
+    total = 10**18
+    assert bar(total - 1, total - 1, total) == "█" * 19 + "░"
+    assert bar(29, 29, 100, width=100).count("█") == 29
+    assert bar(50, 10, 100) == "█" * 10 + "░" * 10
+    assert bar(5, 9, 0) == "░" * 20
+    assert bar(200, 300, 100) == "█" * 20
+
+
+def test_the_block_counts_compressed_blocks_as_rom_bytes(tmp_path: Path) -> None:
+    cart = _cart(
+        "us", rom_size=1000, code=(300, 100, 600), data=(0, 0, 0), functions=(1, 1, 2), blobs=(0, 0), sha256="a" * 64
+    )
+    cart["code"]["packed"] = {"exact": 100, "fuzzy": 100, "total": 200}
+    cart["packed_rom"] = {"exact": 50, "fuzzy": 50, "total": 100}
+    project = _project(tmp_path, ["us"])
+    text = readme_block_from_carts(project, [cart])
+    assert text == readme_block(project, n64, [cart])
+    assert "25.00% (~30.00%)  250 of 1,000 bytes" in text
+
+
+def test_the_docs_folder_is_the_project_setting(tmp_path: Path, n64_tree: Tree) -> None:
+    assert art_dir(_project(tmp_path, ["us"])) == "docs/Artifacts"
+    assert load(n64_tree.root).docs_dir == "docs/Artifacts"
+    with (n64_tree.root / "cakeunbake.toml").open("a") as handle:
+        handle.write('\n[report]\ndocs_dir = "pages"\n')
+    (n64_tree.root / "pages" / "Artifacts").mkdir(parents=True)
+    assert art_dir(load(n64_tree.root)) == "pages"

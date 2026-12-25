@@ -19,7 +19,7 @@ These keys sit in the `[report]` table of `cakeunbake.toml`.
 - `dependencies` is a list of `[name, url]` pairs.
 - `elf`, `map` and `skip_objects` make the report read the linked ELF and link map directly, see [N64 Build Passes](N64Build).
 
-The overview image sits in `<docs_dir>/Artifacts` when that folder exists, and in `<docs_dir>` otherwise.
+The overview image, the maps and the reports sit in `docs_dir`. It is `docs/Artifacts` unless the project file names another folder.
 
 ## The readme guard
 

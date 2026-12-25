@@ -46,9 +46,9 @@ image = "Game.z64"
 
 A version with neither is refused.
 
-## Packed data segments
+## Packed segments
 
-Program data that the cartridge holds only inside an RNC block is a segment of its own. It takes exactly these keys.
+Program code or data that the cartridge holds only inside an RNC block is a segment of its own. It takes exactly these keys.
 
 ```toml
 [[version.segment]]
@@ -60,7 +60,7 @@ vram = 0x800B5D6C
 code = false
 ```
 
-The plugin unpacks the block with both CRCs checked. The report counts the segment in the data `total` and `exact`, and again under `data.packed`. Those bytes are not bytes of the ROM, so the `all` row and the blob total leave them out.
+The plugin unpacks the block with both CRCs checked. Set `code = true` for compressed code and `code = false` for data. The report counts the segment in the `code` or `data` figures, and again under `code.packed` or `data.packed`. Those bytes are not bytes of the ROM, so the `all` row leaves them out. The report counts the ROM bytes of the compressed block as `packed_rom`, not as blob bytes. It credits them in the proportion of the unpacked bytes that match.
 
 ## Decoded blobs
 

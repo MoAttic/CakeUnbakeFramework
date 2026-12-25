@@ -118,7 +118,14 @@ def _data_detail(units: int, unmapped: int, unplaced: int, mapped: int, total: i
 
 def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseState]:
     versions = [v.name for v in project.versions]
-    dug = [v for v in versions if (dig_dir(project, v) / "table2-files.tsv").is_file()]
+    by_name = {v.name: v for v in project.versions}
+    # A checkout without the dump cannot dig: its tracked blob table stands for the dig there.
+    dug = [
+        v
+        for v in versions
+        if (dig_dir(project, v) / "table2-files.tsv").is_file()
+        or (not by_name[v].dump.is_file() and blobs_path(project.version_dir(v)).is_file())
+    ]
     programs: dict[str, Program | None] = {}
 
     def program_of(version: Version) -> Program | None:
@@ -133,7 +140,6 @@ def phases(project: Project, plugin: Plugin, recipes: list[Path]) -> list[PhaseS
     checks = [
         check_blobs(project, plugin, v, program_of(v) if v.name in tracked_versions else None) for v in project.versions
     ]
-    by_name = {v.name: v for v in project.versions}
     out = [
         PhaseState(
             0,

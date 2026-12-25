@@ -1,5 +1,5 @@
-"""The report command: progress.json, docs/map-<v>.json, docs/report-<v>.json, docs/overview-<v>.svg and the README
-progress block.
+"""The report command: progress.json, the README progress block, and in the docs folder map-<v>.json,
+report-<v>.json and overview-<v>.svg.
 
 Every figure is read from what the build measured (`build/<v>/functions.tsv`, `data-exact.json`, `verify.json`)
 and from the map. A function counts exact, fuzzy or unmatched as the build judged it, except that a function the
@@ -9,15 +9,18 @@ byte exact dirty function reads about 100 percent fuzzy. Code bytes follow their
 Data bytes count exact only where a placed object's data section equals the original.
 
 progress.json is schema 2: one cart per version with the `code`, `data` and `functions` it holds (`matched` is
-exact and fuzzy together), the `blobs` no code or data region covers, and the parsed `header` block the plugin
-reads. `data.packed` is the part of the data held only compressed in the image: it counts as data, but its bytes are
-not bytes of the ROM, so sums over the ROM leave it out. `blobs.decoded` counts bytes an encoder writes again exactly,
-and `blobs.estimate` the bytes only a decoder or token replay accepted.
+exact and fuzzy together), the `blobs` no code, data or compressed block covers, and the parsed `header` block the
+plugin reads. `code.packed` and `data.packed` are the parts of the code and data held only compressed in the image:
+they count as code and data, but their bytes are not bytes of the ROM, so sums over the ROM leave them out.
+`packed_rom` is the ROM bytes of the compressed blocks, each credited exact and fuzzy in the proportion of its unpacked
+bytes. `blobs.decoded` counts bytes an encoder writes again exactly, and `blobs.estimate` the bytes only a decoder or
+token replay accepted.
 
-docs/map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data and header
+map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data and header
 spans by file offset. A tree that names `[report] elf` and `map` has its linked ELF and link map read instead: they give
 the units, symbols, functions and exact data directly (see `phase1/linked.py`). A tree with its own build writes
-`functions.tsv` and `data-exact.json` in these columns, and the report reads them the same way.
+`functions.tsv` and `data-exact.json` in these columns, and the report reads them the same way. A tree that claims
+phase 0 and has neither file yet reports no functions and no exact data.
 `build/<v>/blobs-decoded.json` lists decoded blob spans as `{start, end, name, kind, exact}` objects by file offset.
 They are cut to the bytes no header, code or data covers, exact spans first, and fill the map `blobs` as
 `[name, start, size, kind]`. A tree that declares blob decoding must have the file for every version.
@@ -39,7 +42,7 @@ from cakeunbake.guard.readme import KOFI
 from cakeunbake.guard.source import definitions, strip
 from cakeunbake.phase1.grade import grade
 from cakeunbake.phase1.linked import read_linked
-from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units
+from cakeunbake.phase1.model import MEASURED_COLUMNS, read_table, read_units, units_path
 from cakeunbake.plugin import Plugin
 from cakeunbake.program import Program
 from cakeunbake.project import Project, ProjectError, Version
@@ -55,10 +58,11 @@ def _floor_pct(part: int, total: int) -> float:
 
 
 def bar(exact: int, reach: int, total: int, width: int = 20) -> str:
-    percent = _floor_pct(exact, total)
-    fuzzy = _floor_pct(reach, total)
-    solid = max(0, min(width, int(percent // (100 / width))))
-    partial = max(0, min(width - solid, int(fuzzy // (100 / width)) - solid))
+    if total <= 0:
+        return "░" * width
+    solid = max(0, min(width, (int(exact) * width) // int(total)))
+    reach_cells = max(solid, min(width, (int(reach) * width) // int(total)))
+    partial = reach_cells - solid
     return "█" * solid + "▒" * partial + "░" * (width - solid - partial)
 
 
@@ -223,6 +227,37 @@ class MeasureCache:
         self.lines = _Lines(root)
 
 
+def _overlap(a: int, b: int, spans: list[tuple[int, int]]) -> int:
+    """The bytes of [a, b) that the spans cover."""
+    return sum(max(0, min(b, d) - max(a, c)) for c, d in spans)
+
+
+def _packed_rom(
+    program: Program, rom_spans: list[tuple[int, int]], functions: list[UnitFunction], data_exact: list[tuple[int, int]]
+) -> dict[str, int]:
+    """The ROM bytes of the compressed blocks, each credited in the proportion of its unpacked bytes that match."""
+    out = {"exact": 0, "fuzzy": 0, "total": 0}
+    for start, end in rom_spans:
+        total = exact = fuzzy = 0
+        for p in program.packed:
+            if not start <= p.region.offset < end:
+                continue
+            total += p.region.size
+            if p.region.code:
+                exact += sum(f.size for f in functions if f.state == "exact" and p.region.holds(f.address))
+                fuzzy += sum(f.size for f in functions if f.state == "fuzzy" and p.region.holds(f.address))
+            else:
+                exact += _overlap(p.region.vaddr, p.region.end, data_exact)
+        if total == 0:
+            raise ProjectError(f"the compressed block at 0x{start:x} holds no packed segment")
+        length = end - start
+        credit = (length * exact) // total
+        out["exact"] += credit
+        out["fuzzy"] += max(0, (length * (exact + fuzzy)) // total - credit)
+        out["total"] += length
+    return out
+
+
 def measure(
     project: Project, plugin: Plugin, version: Version, program: Program, cache: MeasureCache | None = None
 ) -> Measured:
@@ -232,6 +267,16 @@ def measure(
         rows, verdict = linked.rows, linked.verdict
         data_exact = list(linked.data_exact)
         units = linked.units
+    elif (
+        type(project.guard.get("phase")) is int
+        and project.guard["phase"] == 0
+        and not (build_dir / "functions.tsv").is_file()
+        and not (build_dir / "data-exact.json").is_file()
+    ):
+        folder = project.version_dir(version.name)
+        rows, data_exact = [], []
+        verdict = json.loads((build_dir / "verify.json").read_text()) if (build_dir / "verify.json").is_file() else {}
+        units = read_units(folder) if units_path(folder).is_file() else []
     else:
         _columns, rows = read_table(_required(build_dir / "functions.tsv", "the judged functions"), MEASURED_COLUMNS)
         verdict = json.loads((build_dir / "verify.json").read_text()) if (build_dir / "verify.json").is_file() else {}
@@ -272,25 +317,46 @@ def measure(
             exact_spans.append((offset, offset + b - a))
     code_spans = merge([(r.offset, r.offset + r.size) for r in program.code_regions()], head)
     data_spans = merge([(r.offset, r.offset + r.size) for r in program.regions if not r.code and not r.nobits], head)
-    code_total = sum(b - a for a, b in code_spans)
+    packed_rom_spans = merge(program.packed_spans, head)
+    rom_code_total = sum(b - a for a, b in code_spans)
     rom_data_total = sum(b - a for a, b in data_spans)
-    packed = [(p.region.vaddr, p.region.end) for p in program.packed]
-    packed_total = sum(b - a for a, b in packed)
-    packed_done = sum(max(0, min(b, d) - max(a, c)) for a, b in data_exact for c, d in packed)
-    data_total = rom_data_total + packed_total
+    packed_code = [(p.region.vaddr, p.region.end) for p in program.packed if p.region.code]
+    packed_data = [(p.region.vaddr, p.region.end) for p in program.packed if not p.region.code]
+    packed_code_total = sum(b - a for a, b in packed_code)
+    packed_data_total = sum(b - a for a, b in packed_data)
+    packed_code_done = dict.fromkeys(STATES, 0)
+    for fn in unit_functions:
+        if any(a <= fn.address < b for a, b in packed_code):
+            packed_code_done[fn.state] += fn.size
+    packed_data_done = sum(_overlap(a, b, packed_data) for a, b in data_exact)
+    code_total = rom_code_total + packed_code_total
+    data_total = rom_data_total + packed_data_total
     data_done = sum(b - a for a, b in data_exact)
-    blobs_total = max(0, len(program.data) - head - code_total - rom_data_total)
+    packed_rom = _packed_rom(program, packed_rom_spans, unit_functions, data_exact)
+    covered = sum(b - a for a, b in merge([*code_spans, *data_spans, *packed_rom_spans]))
+    blobs_total = max(0, len(program.data) - head - covered)
     decoded_file = build_dir / "blobs-decoded.json"
     if project.blobs_declared and not decoded_file.is_file():
         raise ProjectError(
             f"{decoded_file} is not there: this project declares blob decoding, run its blob decoders "
             "(make blobs-decoded) before cakeunbake report"
         )
-    decoded = read_decoded(decoded_file, head, len(program.data), merge([*code_spans, *data_spans]))
+    decoded = read_decoded(decoded_file, head, len(program.data), merge([*code_spans, *data_spans, *packed_rom_spans]))
     blobs_done = sum(int(e[2]) for e in decoded.exact)
     blobs_estimate = sum(int(e[2]) for e in decoded.estimate)
     if blobs_done + blobs_estimate > blobs_total:
         raise ProjectError(f"{decoded_file} decodes {blobs_done + blobs_estimate} of {blobs_total} blob bytes")
+    function_bytes = sum(int(r["size"]) for r in rows)
+    if function_bytes > code_total:
+        raise ProjectError(f"version {version.name}: functions take {function_bytes} of {code_total} code bytes")
+    if code["exact"] + code["fuzzy"] > code_total:
+        matched = code["exact"] + code["fuzzy"]
+        raise ProjectError(f"version {version.name}: {matched} of {code_total} code bytes match")
+    if data_done > data_total:
+        raise ProjectError(f"version {version.name}: {data_done} of {data_total} data bytes are exact")
+    parts = head + rom_code_total + rom_data_total + packed_rom["total"] + blobs_total
+    if parts > len(program.data):
+        raise ProjectError(f"version {version.name}: the parts take {parts} of {len(program.data)} image bytes")
     exact_spans.extend((int(e[1]), int(e[1]) + int(e[2])) for e in decoded.exact)
     fuzzy_spans.extend((int(e[1]), int(e[1]) + int(e[2])) for e in decoded.estimate)
     blob_entries = sorted([*decoded.exact, *decoded.estimate], key=lambda e: (e[1], e[0]))
@@ -305,8 +371,19 @@ def measure(
         "version": version.name,
         **({"kind": plugin.report_kind} if plugin.report_kind else {}),
         "rom_size": len(program.data),
-        "code": _bucket(code["exact"], code["fuzzy"], code_total),
-        "data": {**_bucket(data_done, 0, data_total), "packed": {"exact": packed_done, "total": packed_total}},
+        "code": {
+            **_bucket(code["exact"], code["fuzzy"], code_total),
+            "packed": {
+                "exact": packed_code_done["exact"],
+                "fuzzy": packed_code_done["fuzzy"],
+                "total": packed_code_total,
+            },
+        },
+        "data": {
+            **_bucket(data_done, 0, data_total),
+            "packed": {"exact": packed_data_done, "total": packed_data_total},
+        },
+        "packed_rom": packed_rom,
         "functions": _bucket(count["exact"], count["fuzzy"], len(rows)),
         "blobs": {"decoded": blobs_done, "estimate": blobs_estimate, "total": blobs_total},
         "header": header,
@@ -570,9 +647,8 @@ def svg(size: int, spans: dict[str, list[tuple[int, int]]]) -> str:
 
 
 def art_dir(project: Project) -> str:
-    """The folder the overview images live in: `<docs>/Artifacts` when that folder exists, else the docs folder."""
-    artifacts = f"{project.docs_dir}/Artifacts"
-    return artifacts if (project.root / artifacts).is_dir() else project.docs_dir
+    """The folder the overview images, maps and reports live in."""
+    return project.docs_dir
 
 
 def _format_description(text: str) -> str:
@@ -584,14 +660,21 @@ def _format_description(text: str) -> str:
 
 def readme_block(project: Project, plugin: Plugin, carts: list[dict[str, Any]]) -> str:
     del plugin
+    return readme_block_from_carts(project, carts)
+
+
+def readme_block_from_carts(project: Project, carts: list[dict[str, Any]]) -> str:
+    """The README progress block, markers included, of the carts `progress.json` holds."""
 
     def exact_bytes(e: dict[str, Any]) -> int:
         platform = int(e.get("header", {}).get("bytes", 0))
+        rom_code = int(e["code"]["exact"]) - int(e["code"]["packed"]["exact"])
         rom_data = int(e["data"]["exact"]) - int(e["data"]["packed"]["exact"])
-        return platform + int(e["code"]["exact"]) + rom_data + int(e["blobs"]["decoded"])
+        return platform + rom_code + rom_data + int(e["packed_rom"]["exact"]) + int(e["blobs"]["decoded"])
 
     def reach_bytes(e: dict[str, Any]) -> int:
-        fuzzy = int(e["code"]["fuzzy"]) + int(e["data"]["fuzzy"])
+        rom_code = int(e["code"]["fuzzy"]) - int(e["code"]["packed"]["fuzzy"])
+        fuzzy = rom_code + int(e["data"]["fuzzy"]) + int(e["packed_rom"]["fuzzy"])
         return exact_bytes(e) + fuzzy + int(e["blobs"]["estimate"])
 
     def total_bytes(e: dict[str, Any]) -> int:

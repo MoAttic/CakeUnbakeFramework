@@ -19,18 +19,24 @@ Rules, each with a finding id:
 - readme.license: `## License` links the CC0 1.0 `LICENSE`.
 - readme.dependencies: `## Dependencies` holds the dependency markers and only list items between them.
 - readme.heading: no H3 or deeper heading, so no cheesy subheader.
+- readme.progress-sync: a tree that tracks `progress.json` holds schema 2 carts whose parts fit, and beside
+  `cakeunbake.toml` its progress block is the one `cakeunbake report` writes from those carts.
 
-Every check reads the text only. The numbers inside the rows are the business of `cakeunbake report`.
+The format rules read the text only. The numbers inside the rows come from `progress.json`.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
+from typing import Any
 
 from cakeunbake.guard.cache import Finding
+from cakeunbake.project import FILE_NAME, ProjectError, load
 
 README = "README.md"
+PROGRESS_FILE = "progress.json"
 KOFI = (
     '<p align="center"><a href="https://ko-fi.com/moalawi"><img src="https://img.shields.io/badge/'
     'Support%20me%20on%20Ko--fi-f57873?style=for-the-badge&logo=ko-fi&logoColor=white" alt="Support me on Ko-fi">'
@@ -179,6 +185,60 @@ def _text_findings(rule: str, name: str, body: list[str], expected: list[str], p
     return [] if [x for x in body if x != ""] == expected else [Finding(rule, path, f"`## {name}` is not canonical")]
 
 
+def _cart_problems(cart: dict[str, Any]) -> list[str]:
+    """The byte invariants one cart breaks. A cart that lacks a figure raises KeyError or TypeError."""
+    out: list[str] = []
+    code, data, funcs, blobs = cart["code"], cart["data"], cart["functions"], cart["blobs"]
+    if funcs["total"] > 0 and not code["total"] > 0:
+        out.append("counts functions but no code bytes")
+    for name, part in (("code", code), ("data", data), ("functions", funcs)):
+        if part["exact"] + part["fuzzy"] > part["total"]:
+            out.append(f"{name} exact and fuzzy exceed the total")
+    if blobs["decoded"] + blobs["estimate"] > blobs["total"]:
+        out.append("blobs decoded and estimate exceed the total")
+    parts = (
+        cart["header"]["bytes"]
+        + code["total"]
+        - code["packed"]["total"]
+        + data["total"]
+        - data["packed"]["total"]
+        + cart["packed_rom"]["total"]
+        + blobs["total"]
+    )
+    if parts > cart["rom_size"]:
+        out.append(f"parts take {parts} of {cart['rom_size']} image bytes")
+    return out
+
+
+def _progress_sync_findings(root: Path, text: str) -> list[Finding]:
+    """`progress.json` holds sound schema 2 carts, and the README shows their figures."""
+    # The report module reads the badge from this one, so it is imported when first needed.
+    from cakeunbake.phase1.report import readme_block_from_carts
+
+    def finding(path: str, message: str) -> Finding:
+        return Finding("readme.progress-sync", path, message)
+
+    try:
+        raw = json.loads((root / PROGRESS_FILE).read_text(encoding="utf-8"))
+        if raw["schema"] != 2 or not isinstance(raw["carts"], list):
+            return [finding(PROGRESS_FILE, "progress.json is not schema 2 with a list of carts")]
+        out = [
+            finding(PROGRESS_FILE, f"cart {cart['version']}: {problem}")
+            for cart in raw["carts"]
+            for problem in _cart_problems(cart)
+        ]
+        if (root / FILE_NAME).is_file():
+            block = readme_block_from_carts(load(root), raw["carts"])
+            found = re.search(re.escape(PROGRESS_START) + r".*?" + re.escape(PROGRESS_END), text, flags=re.S)
+            if found is None or found.group(0) != block:
+                out.append(finding(README, "the progress block differs from progress.json, run cakeunbake report"))
+    except ProjectError as error:
+        return [finding(FILE_NAME, str(error))]
+    except (KeyError, TypeError, ValueError) as error:
+        return [finding(PROGRESS_FILE, f"progress.json does not read: {type(error).__name__} {error}")]
+    return out
+
+
 def check(root: Path) -> list[Finding]:
     """Every readme finding of a decomp repository, in a fixed order."""
     file = root / README
@@ -222,6 +282,8 @@ def check(root: Path) -> list[Finding]:
                     f"`## Dependencies` holds `{DEPENDENCIES_START}` list items `{DEPENDENCIES_END}`",
                 )
             )
+    if (root / PROGRESS_FILE).is_file():
+        out += _progress_sync_findings(root, text)
     return out
 
 

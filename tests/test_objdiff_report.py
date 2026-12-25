@@ -55,7 +55,7 @@ def test_report_command_writes_objdiff_file(n64_tree: Tree) -> None:
     seed_n64_build(n64_tree)
     for step in ("verify", "report"):
         assert main(["--project", str(root), step]) == 0
-    path = root / "docs" / "report-us.json"
+    path = root / "docs" / "Artifacts" / "report-us.json"
     assert path.is_file()
     doc = json.loads(path.read_text(encoding="utf-8"))
     assert doc["version"] == 2

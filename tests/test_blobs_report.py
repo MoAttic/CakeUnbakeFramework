@@ -218,14 +218,14 @@ def test_map_json_carries_blobs_and_empty_when_absent(n64_tree: Tree) -> None:
     m, _ = measured(n64_tree, [entry(0x10D0, 0x10F0, "tex", "asset")])
     project = load(n64_tree.root)
     write_reports(project, n64, [m])
-    doc = json.loads((n64_tree.root / "docs" / "map-us.json").read_text())
+    doc = json.loads((n64_tree.root / "docs" / "Artifacts" / "map-us.json").read_text())
     assert doc["blobs"] == [["tex", 0x10D0, 0x20, "asset"]]
     progress = json.loads((n64_tree.root / "progress.json").read_text())
     assert progress["carts"][0]["blobs"] == counts(0x20)
 
     empty = dataclasses.replace(m, blobs=[])
     write_reports(project, n64, [empty])
-    assert json.loads((n64_tree.root / "docs" / "map-us.json").read_text())["blobs"] == []
+    assert json.loads((n64_tree.root / "docs" / "Artifacts" / "map-us.json").read_text())["blobs"] == []
 
 
 GOOD = '"start": 1, "end": 2, "name": "n", "kind": "asset"'

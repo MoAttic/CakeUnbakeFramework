@@ -17,6 +17,7 @@ from cakeunbake.guard import hygiene, quality, umbrella
 from cakeunbake.guard.cheats import c_hits, machine_hits, stub_reason
 from cakeunbake.guard.lint import budget_table, lint
 from cakeunbake.guard.phase import claimed_phase, phases, structure_findings
+from cakeunbake.phase1.coverage import Blob, write_blobs
 from cakeunbake.plugins.n64 import plugin as n64
 from cakeunbake.project import ProjectError, load
 
@@ -248,6 +249,21 @@ def test_a_phase_claim_is_fine_when_the_earlier_phases_are_done(n64_tree: Tree) 
 def test_a_claim_of_phase_zero_never_conflicts(n64_tree: Tree) -> None:
     write_claim(n64_tree, 0)
     assert layout(n64_tree, dug=False) == []
+
+
+def test_a_blob_table_stands_for_the_dig_only_without_the_dump(n64_tree: Tree) -> None:
+    write_claim(n64_tree, 1)
+    build_tree(n64_tree, dug=False)
+    size = n64_tree.dump.stat().st_size
+    write_blobs(n64_tree.root / "versions" / "us", [Blob("rom", 0, size, "code")])
+    project = load(n64_tree.root)
+    states = phases(project, n64, [])
+    assert states[0].detail.startswith("0 of 1 versions dug")
+    assert [f.rule for f in structure_findings(project, states)] == ["phase.out-of-order"]
+    n64_tree.dump.unlink()
+    states = phases(project, n64, [])
+    assert states[0].done and states[0].detail.startswith("1 of 1 versions dug")
+    assert structure_findings(project, states) == []
 
 
 @pytest.mark.parametrize("claim", [7, -1, "two", True])

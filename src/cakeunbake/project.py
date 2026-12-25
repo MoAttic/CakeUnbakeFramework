@@ -34,13 +34,15 @@ class Segment:
 
 @dataclass(frozen=True)
 class PackedSegment:
-    """A data segment that exists only unpacked: `size` bytes from byte `at` of the RNC block at ROM offset `rnc`."""
+    """A code or data segment that exists only unpacked: `size` bytes from byte `at` of the RNC block at ROM offset
+    `rnc`."""
 
     name: str
     rnc: int
     at: int
     size: int
     vram: int
+    code: bool = False
 
 
 @dataclass(frozen=True)
@@ -104,7 +106,7 @@ class Project:
     map_repo: str = ""
     title: str = ""
     proof: tuple[str, ...] = ()
-    docs_dir: str = "docs"
+    docs_dir: str = "docs/Artifacts"
     platform: str = ""
     restoration_link: str = ""
     restoration_image: str = ""
@@ -183,12 +185,13 @@ PACKED_KEYS = ("name", "rnc", "at", "size", "vram", "code")
 
 def _packed(raw: dict[str, Any], where: str) -> PackedSegment:
     wrong = sorted(set(raw) ^ set(PACKED_KEYS))
-    if wrong or raw["code"] is not False:
-        raise ProjectError(f"{where}: an rnc segment takes exactly {', '.join(PACKED_KEYS)}, with code = false")
+    if wrong or not isinstance(raw["code"], bool):
+        keys = ", ".join(PACKED_KEYS)
+        raise ProjectError(f"{where}: an rnc segment takes exactly {keys}, with code = true or false")
     numbers = {key: _int(raw[key], f"{where}.segment.{key}") for key in ("rnc", "at", "size", "vram")}
     if numbers["rnc"] < 0 or numbers["at"] < 0 or numbers["size"] <= 0:
         raise ProjectError(f"{where}: an rnc segment needs rnc and at of 0 or more and a size above 0")
-    return PackedSegment(name=str(raw["name"]), **numbers)
+    return PackedSegment(name=str(raw["name"]), code=raw["code"], **numbers)
 
 
 def load(root: Path) -> Project:
@@ -271,7 +274,7 @@ def load(root: Path) -> Project:
         map_repo=str(report.get("map_repo", "")),
         title=str(head.get("title", head.get("name", root.name))),
         proof=_strings(data.get("proof", {}).get("command"), "proof.command"),
-        docs_dir=str(report.get("docs_dir", "docs")),
+        docs_dir=str(report.get("docs_dir", "docs/Artifacts")),
         platform=str(report.get("platform", "")),
         restoration_link=str(report.get("restoration_link", "")),
         restoration_image=str(report.get("restoration_image", "")),

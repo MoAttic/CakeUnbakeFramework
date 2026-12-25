@@ -110,7 +110,7 @@ def graded(tree: Tree) -> tuple[dict[str, int], float]:
     assert run(tree, "report") == 0
     progress = json.loads((tree.root / "progress.json").read_text())
     functions = progress["carts"][0]["functions"]
-    doc = json.loads((tree.root / "docs" / "map-us.json").read_text())
+    doc = json.loads((tree.root / "docs" / "Artifacts" / "map-us.json").read_text())
     return functions, doc["fns"][0][3]
 
 

@@ -431,16 +431,25 @@ def _read2(reader: _Reader, size: int) -> bytearray:
             raise RncError("a token writes past the unpacked size")
 
 
-def unpack(block: bytes) -> bytes:
-    """The bytes of the stream at the start of `block`, with both CRCs checked."""
+def stream_size(block: bytes) -> int:
+    """The bytes the stream at the start of `block` takes, header included."""
     if len(block) < HEADER.size:
         raise RncError("there is no room for a header")
-    magic, method, size, packed, unpacked_crc, packed_crc, _, _ = HEADER.unpack_from(block)
+    magic, method, _, packed, _, _, _, _ = HEADER.unpack_from(block)
     if magic != b"RNC" or method not in WINDOW:
         raise RncError("there is no stream header")
-    stream = block[HEADER.size : HEADER.size + packed]
-    if len(stream) != packed or crc16(stream) != packed_crc:
-        raise RncError("the packed bytes are cut short or their CRC differs")
+    if HEADER.size + packed > len(block):
+        raise RncError("the packed bytes are cut short")
+    return int(HEADER.size + packed)
+
+
+def unpack(block: bytes) -> bytes:
+    """The bytes of the stream at the start of `block`, with both CRCs checked."""
+    end = stream_size(block)
+    _, method, size, _, unpacked_crc, packed_crc, _, _ = HEADER.unpack_from(block)
+    stream = block[HEADER.size : end]
+    if crc16(stream) != packed_crc:
+        raise RncError("the CRC of the packed bytes differs")
     reader = _Reader(stream, 16 if method == 1 else 8)
     if reader.bit() or reader.bit():
         raise RncError("the stream is locked with a key")

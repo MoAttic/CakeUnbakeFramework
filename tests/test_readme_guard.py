@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
+from typing import Any
 
 import pytest
+from conftest import Tree, seed_n64_build, seed_n64_map
+from test_n64 import run as run_n64
 from test_readme_golden import render
 
 from cakeunbake.cli import main
@@ -191,3 +195,54 @@ def test_unlinked_overview_image_without_website_link_fails(tmp_path: Path) -> N
         '<img src="docs/Artifacts/Overview.svg" width="720">',
     )
     assert rules(bare, tmp_path) == ["readme.progress"]
+
+
+def reported(tree: Tree) -> Path:
+    """A tree whose README and progress.json `cakeunbake report` wrote."""
+    (tree.root / "README.md").unlink()
+    assert run_n64(tree, "dig") == 0
+    seed_n64_map(tree)
+    seed_n64_build(tree)
+    for step in ("verify", "report"):
+        assert run_n64(tree, step) == 0
+    return tree.root
+
+
+def test_a_reported_tree_is_in_sync(n64_tree: Tree) -> None:
+    assert check(reported(n64_tree)) == []
+
+
+def test_a_readme_that_differs_from_progress_json_fails(n64_tree: Tree) -> None:
+    root = reported(n64_tree)
+    file = root / "README.md"
+    file.write_text(file.read_text().replace("0 of 80", "1 of 80"))
+    assert [(f.rule, f.path) for f in check(root)] == [("readme.progress-sync", "README.md")]
+
+
+@pytest.mark.parametrize(
+    ("part", "values", "message"),
+    [
+        ("code", {"total": 0}, "counts functions but no code bytes"),
+        ("data", {"exact": 10**6}, "data exact and fuzzy exceed the total"),
+        ("blobs", {"estimate": 10**6}, "blobs decoded and estimate exceed the total"),
+        ("packed_rom", {"total": 10**6}, "image bytes"),
+    ],
+)
+def test_progress_json_that_breaks_a_byte_invariant_fails(
+    n64_tree: Tree, part: str, values: dict[str, Any], message: str
+) -> None:
+    root = reported(n64_tree)
+    file = root / "progress.json"
+    raw = json.loads(file.read_text())
+    raw["carts"][0][part].update(values)
+    file.write_text(json.dumps(raw))
+    found = check(root)
+    assert {f.rule for f in found} == {"readme.progress-sync"}
+    assert any(message in f.message for f in found)
+
+
+@pytest.mark.parametrize("text", ["{", '{"schema": 1, "carts": []}', '{"schema": 2, "carts": [{}]}'])
+def test_progress_json_that_does_not_read_is_a_finding(tmp_path: Path, text: str) -> None:
+    root = seed(tmp_path)
+    (root / "progress.json").write_text(text)
+    assert [(f.rule, f.path) for f in check(root)] == [("readme.progress-sync", "progress.json")]

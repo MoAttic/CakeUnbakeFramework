@@ -7,6 +7,7 @@ cartridge, the toolchain path and the coding scheme. The framework core and the 
 from __future__ import annotations
 
 import os
+import re
 import shlex
 import tomllib
 from dataclasses import dataclass, field
@@ -15,6 +16,7 @@ from typing import Any
 
 FILE_NAME = "cakeunbake.toml"
 VERSION_KEYS = ("name", "dump", "hash", "program", "segment", "image")
+BLOBS_TARGET = re.compile(r"^blobs-decoded[ \t]*::?(?!=)", re.M)
 
 
 class ProjectError(ValueError):
@@ -99,6 +101,7 @@ class Project:
     elf: str = ""
     link_map: str = ""
     skip_objects: tuple[str, ...] = ()
+    blobs_declared: bool = False
 
     def linked(self, version: str) -> tuple[Path, Path] | None:
         """The linked ELF and link map of a version, or None when the report reads the tracked tables instead."""
@@ -143,6 +146,16 @@ def _strings(value: Any, where: str) -> tuple[str, ...]:
     if isinstance(value, list) and all(isinstance(v, str) for v in value):
         return tuple(value)
     raise ProjectError(f"{where}: expected a list of strings")
+
+
+def _blobs_declared(root: Path, report: dict[str, Any]) -> bool:
+    """A tree declares blob decoding by `[report] blobs_decoded = true` or a `blobs-decoded` Makefile target."""
+    if "blobs_decoded" in report:
+        if report["blobs_decoded"] is not True:
+            raise ProjectError(f"{FILE_NAME}: report.blobs_decoded is true or left out")
+        return True
+    makefile = root / "Makefile"
+    return makefile.is_file() and bool(BLOBS_TARGET.search(makefile.read_text(encoding="utf-8", errors="replace")))
 
 
 def find_root(start: Path) -> Path:
@@ -239,4 +252,5 @@ def load(root: Path) -> Project:
         elf=str(report.get("elf", "")),
         link_map=str(report.get("map", "")),
         skip_objects=_strings(report.get("skip_objects"), "report.skip_objects"),
+        blobs_declared=_blobs_declared(root, report),
     )

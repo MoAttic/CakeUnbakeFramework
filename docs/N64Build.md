@@ -49,3 +49,5 @@ A version with neither is refused.
 ## Decoded blobs
 
 `cakeunbake blobs-decoded TABLE [--version V]` writes `build/<v>/blobs-decoded.json` from a TOML table of decoded blob rows. The table holds `schema = 1` and one `[blob.<name>]` per row with `state`, `type` and `rom.<version>` ranges. The report counts those spans as decoded blob bytes.
+
+A tree declares blob decoding with a `blobs-decoded` target in its `Makefile`, or with `blobs_decoded = true` under `[report]`. `cakeunbake report` then stops with an error when any version lacks `build/<v>/blobs-decoded.json`, and writes nothing.

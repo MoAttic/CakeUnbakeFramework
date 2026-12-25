@@ -13,10 +13,11 @@ exact and fuzzy together), the `blobs` no code or data region covers, and the pa
 reads. docs/map-<v>.json is schema 1: every function as `[name, offset, size, percent, path, line]`, and the data
 and header spans by file offset. A tree that names `[report] elf` and `map` has its linked ELF and link map read
 instead: they give the units, symbols, functions and exact data directly (see `phase1/linked.py`). A tree with its own
-build writes `functions.tsv` and `data-exact.json` in these columns, and the report reads them the same way. An
-optional `build/<v>/blobs-decoded.json` lists decoded blob spans as `[start, end]` pairs or
-`{start, end, name, kind}` objects by file offset. They are cut to the bytes no header, code or data covers, count
-exact, and fill the map `blobs` as `[name, start, size, kind]`.
+build writes `functions.tsv` and `data-exact.json` in these columns, and the report reads them the same way.
+`build/<v>/blobs-decoded.json` lists decoded blob spans as `[start, end]` pairs or `{start, end, name, kind}`
+objects by file offset. They are cut to the bytes no header, code or data covers, count exact, and fill the map
+`blobs` as `[name, start, size, kind]`. A tree that declares blob decoding must have the file for every version.
+A tree that does not may leave it out.
 """
 
 from __future__ import annotations
@@ -260,9 +261,13 @@ def measure(
     data_total = sum(b - a for a, b in data_spans)
     data_done = sum(b - a for a, b in data_exact)
     blobs_total = max(0, len(program.data) - head - code_total - data_total)
-    blob_entries = read_decoded(
-        build_dir / "blobs-decoded.json", head, len(program.data), merge([*code_spans, *data_spans])
-    )
+    decoded_file = build_dir / "blobs-decoded.json"
+    if project.blobs_declared and not decoded_file.is_file():
+        raise ProjectError(
+            f"{decoded_file} is not there: this project declares blob decoding, run its blob decoders "
+            "(make blobs-decoded) before cakeunbake report"
+        )
+    blob_entries = read_decoded(decoded_file, head, len(program.data), merge([*code_spans, *data_spans]))
     blobs_done = sum(int(e[2]) for e in blob_entries)
     if blobs_done > blobs_total:
         raise ProjectError(f"{build_dir / 'blobs-decoded.json'} decodes {blobs_done} of {blobs_total} blob bytes")

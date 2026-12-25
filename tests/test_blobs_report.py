@@ -1,4 +1,4 @@
-"""The optional `build/<v>/blobs-decoded.json` read by the report: decoded blob bytes, map blobs and overview."""
+"""The `build/<v>/blobs-decoded.json` read by the report: decoded blob bytes, map blobs and overview."""
 
 from __future__ import annotations
 
@@ -44,6 +44,56 @@ def test_absent_file_leaves_blobs_undecoded(n64_tree: Tree) -> None:
     assert m.blobs == []
     assert m.spans["exact"] == []
     assert read_decoded(path, HEAD, ROM_END, []) == []
+
+
+@pytest.mark.parametrize(
+    "makefile", ["blobs-decoded: $(VERSIONS:%=blobs-decoded-%)\n", "all:\n\ttrue\nblobs-decoded :: all\n"]
+)
+def test_makefile_target_requires_the_file(n64_tree: Tree, makefile: str) -> None:
+    (n64_tree.root / "Makefile").write_text(makefile, encoding="utf-8")
+    with pytest.raises(ProjectError, match=r"blobs-decoded\.json is not there"):
+        measured(n64_tree)
+
+
+@pytest.mark.parametrize(
+    "makefile",
+    [".PHONY: report blobs-decoded\n", "blobs-decoded := no\n", "# blobs-decoded: later\n", "blobs-decoded-us: x\n"],
+)
+def test_makefile_without_the_target_declares_nothing(n64_tree: Tree, makefile: str) -> None:
+    (n64_tree.root / "Makefile").write_text(makefile, encoding="utf-8")
+    assert not load(n64_tree.root).blobs_declared
+
+
+def declare(tree: Tree, value: str) -> None:
+    path = tree.root / "cakeunbake.toml"
+    text = path.read_text(encoding="utf-8")
+    line = f"blobs_decoded = {value}\n"
+    with_key = text.replace("[report]\n", f"[report]\n{line}", 1)
+    path.write_text(with_key if with_key != text else f"{text}\n[report]\n{line}", encoding="utf-8")
+
+
+def test_report_key_requires_the_file_and_counts_it_when_there(n64_tree: Tree) -> None:
+    declare(n64_tree, "true")
+    with pytest.raises(ProjectError, match=r"declares blob decoding"):
+        measured(n64_tree)
+    m, _ = measured(n64_tree, [[DATA_END, DATA_END + 0x20]])
+    assert m.cart["blobs"] == {"decoded": 0x20, "total": TAIL}
+
+
+@pytest.mark.parametrize("value", ["false", "1", '"yes"'])
+def test_report_key_takes_only_true(n64_tree: Tree, value: str) -> None:
+    declare(n64_tree, value)
+    with pytest.raises(ProjectError, match=r"blobs_decoded is true or left out"):
+        load(n64_tree.root)
+
+
+def test_report_command_writes_nothing_without_the_file(n64_tree: Tree) -> None:
+    assert run_n64(n64_tree, "dig") == 0
+    seed_n64_map(n64_tree)
+    seed_n64_build(n64_tree)
+    declare(n64_tree, "true")
+    assert run_n64(n64_tree, "report") != 0
+    assert not (n64_tree.root / "progress.json").exists()
 
 
 def test_pairs_become_named_blob_entries(n64_tree: Tree) -> None:

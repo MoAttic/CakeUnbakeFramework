@@ -474,7 +474,7 @@ def _owner_include(project: Project, rel: str, text: str, stem: str, defs: list[
         return []
     owner = next(
         (
-            p.name
+            f"{stem}{suffix}"
             for root in (*project.include, project.root / os.path.dirname(rel))
             if root.is_dir()
             for suffix in header_suffixes()

@@ -23,6 +23,7 @@ import subprocess
 from pathlib import Path
 
 from cakeunbake.guard.cache import Finding
+from cakeunbake.language import is_c_family
 
 ROM_SUFFIXES = frozenset(
     {
@@ -35,7 +36,6 @@ BINARY_SUFFIXES = frozenset(
 )
 TEXT_BINARY_EXCEPTIONS = frozenset({"COPYING.LIB"})
 SCRIPT_SUFFIXES = frozenset({".py", ".js", ".mjs", ".cjs", ".ts", ".rb", ".pl", ".lua", ".php", ".ps1", ".bat", ".cmd"})
-SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx"})
 N64_MAGIC = frozenset({bytes.fromhex("80371240"), bytes.fromhex("37804012"), bytes.fromhex("40123780")})
 OTHER_MAGIC = (b"NES\x1a", b"\x7fELF", b"MZ")
 LARGE_BINARY = 1024 * 1024
@@ -153,7 +153,7 @@ def script_findings(root: Path, files: list[Path]) -> list[Finding]:
 
 
 def has_c_family(files: list[Path]) -> bool:
-    return any(p.suffix.lower() in SOURCE_SUFFIXES for p in files)
+    return any(is_c_family(p.name) for p in files)
 
 
 def commit_range(root: Path) -> list[str]:

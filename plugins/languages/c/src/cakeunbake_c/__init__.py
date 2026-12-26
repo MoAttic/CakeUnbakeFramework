@@ -13,6 +13,7 @@ from cakeunbake.project import Toolchain
 class CLanguage(LanguagePlugin):
     name = "c"
     title = "C"
+    dialect = "c"
     suffixes = (".c", ".h")
     headers = (".h",)
 

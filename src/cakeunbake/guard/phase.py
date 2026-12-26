@@ -30,6 +30,7 @@ from pathlib import Path
 from cakeunbake.guard.cache import Finding
 from cakeunbake.guard.cheats import TaintCache, raw_file_name
 from cakeunbake.guard.lint import lint, tree_cache
+from cakeunbake.language import for_path
 from cakeunbake.phase1.coverage import (
     BlobCheck,
     blobs_path,
@@ -71,7 +72,6 @@ RECREATE_RULES = (
     ("header pad structs", "structure.header-pad-struct"),
     ("placeholder fields", "naming.placeholder-field"),
 )
-ROOT_SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".s", ".asm", ".inc"})
 PHASE_FOLDER = re.compile(r"^(?:phase|stage|step)[-_ ]?\d", re.I)
 
 
@@ -278,7 +278,7 @@ def structure_findings(project: Project, states: list[PhaseState]) -> list[Findi
     root = project.root
     out: list[Finding] = []
     for path in sorted(root.iterdir()):
-        if path.is_file() and path.suffix.lower() in ROOT_SOURCE_SUFFIXES:
+        if path.is_file() and for_path(path.name):
             out.append(Finding("structure.root-source", path.name, "a source file is never dumped in the root"))
         elif path.is_file() and path.suffix == ".toml" and path.name != "cakeunbake.toml":
             out.append(Finding("structure.layout", path.name, "recipes live under recipes/, not in the root"))

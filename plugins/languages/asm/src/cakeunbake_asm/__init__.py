@@ -13,6 +13,7 @@ from cakeunbake.project import Toolchain
 class AsmLanguage(LanguagePlugin):
     name = "asm"
     title = "ASM"
+    dialect = "asm"
     suffixes = (".s", ".S", ".asm", ".inc", ".dsm", ".vsm", ".vcl")
 
     def argv(

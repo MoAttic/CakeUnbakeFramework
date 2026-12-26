@@ -1,7 +1,8 @@
 """The language plugin seam, beside the console plugin seam.
 
 A console plugin holds what one console makes different. A language plugin holds what one source language makes
-different: the suffixes it owns, which of them are headers, and how a unit of it is built for a console. The
+different: the suffixes it owns, which of them are headers, which dialect it is, and how a unit of it is built for a
+console. The core keeps no suffix list of its own: it asks this registry. The
 Console x Language matrix that `cakeunbake plugins` prints is every console against every language.
 
 The core ships no language. A package adds one under the entry point group `cakeunbake.languages`, as a
@@ -25,6 +26,9 @@ if TYPE_CHECKING:
 
 GROUP = "cakeunbake.languages"
 
+DIALECTS = ("c", "c++", "asm", "other")
+C_FAMILY = ("c", "c++")
+
 
 def _lower(suffixes: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(s.lower() for s in suffixes)
@@ -34,14 +38,16 @@ class LanguagePlugin:
     """The base every language plugin extends. Subclasses set the class fields and implement `argv`.
 
     `name` is the key of the entry point, `title` is how reports and the matrix write the language, `suffixes` is
-    every file suffix the language owns and `headers` is the subset that holds declarations only. Suffixes match in
-    any letter case, so `PADS.H` is a C header.
+    every file suffix the language owns and `headers` is the subset that holds declarations only. `dialect` is one of
+    `DIALECTS` and tells the guardrails which family a file belongs to. Suffixes match in any letter case, so
+    `PADS.H` is a C header.
     """
 
     name = ""
     title = ""
     suffixes: tuple[str, ...] = ()
     headers: tuple[str, ...] = ()
+    dialect = ""
 
     def owns(self, path: str) -> bool:
         return path.lower().endswith(_lower(self.suffixes))
@@ -82,6 +88,8 @@ def registry() -> tuple[LanguagePlugin, ...]:
         if lang.name in names:
             raise PluginError(f"the language name {lang.name} is claimed twice")
         names.add(lang.name)
+        if lang.dialect not in DIALECTS:
+            raise PluginError(f"the language {lang.name} needs a dialect, one of {', '.join(DIALECTS)}")
         for suffix in lang.suffixes:
             holder = owner.setdefault(suffix.lower(), lang.name)
             if holder != lang.name:
@@ -114,6 +122,27 @@ def title_of(path: str) -> str:
 def is_header(path: str) -> bool:
     found = for_path(path)
     return found.is_header(path) if found else False
+
+
+def dialect_of(path: str) -> str:
+    """The dialect of the language of this path, or an empty string for any other file."""
+    found = for_path(path)
+    return found.dialect if found else ""
+
+
+def is_c_family(path: str) -> bool:
+    """True for a C or C++ unit or header."""
+    return dialect_of(path) in C_FAMILY
+
+
+def c_family_suffixes() -> tuple[str, ...]:
+    """Every suffix of every C or C++ language."""
+    return tuple(s for lang in registry() if lang.dialect in C_FAMILY for s in lang.suffixes)
+
+
+def suffixes() -> tuple[str, ...]:
+    """Every suffix of every language."""
+    return tuple(s for lang in registry() for s in lang.suffixes)
 
 
 def header_suffixes() -> tuple[str, ...]:

@@ -25,6 +25,7 @@ class FakeConsole(ConsolePlugin):
 class Zig(LanguagePlugin):
     name = "zig"
     title = "Zig"
+    dialect = "other"
     suffixes = (".zig", ".zi")
     headers = (".zi",)
 

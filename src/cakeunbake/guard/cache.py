@@ -20,6 +20,8 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
+from cakeunbake.language import c_family_suffixes
+
 CMAKE_FILE = "cmake/BuildCache.cmake"
 CI_FILE = "tools/ci/cache.sh"
 
@@ -78,7 +80,7 @@ CI_TEMPLATE = """\
 set -eu
 JOBS=${JOBS:-$(nproc)}
 base=${1:-HEAD~1}
-changed=$(git diff --name-only --no-renames "$base" -- ':(icase)*.c' ':(icase)*.cpp' ':(icase)*.h')
+changed=$(git diff --name-only --no-renames "$base" -- @UNITS@)
 if [ -n "$changed" ]; then
     printf '%s\\n' "$changed" | xargs cakeunbake lint
 else
@@ -98,6 +100,12 @@ class Finding:
         return f"{self.path}: {self.rule}: {self.message}"
 
 
+def ci_script() -> str:
+    """The CI script, scanning the changed files of every installed C or C++ language."""
+    units = " ".join(f"':(icase)*{suffix}'" for suffix in c_family_suffixes())
+    return CI_TEMPLATE.replace("@UNITS@", units)
+
+
 def write_template(root: Path) -> list[Path]:
     """Write the CMake and CI cache files under `root`, keeping any file that already exists.
 
@@ -105,7 +113,7 @@ def write_template(root: Path) -> list[Path]:
     @return the paths written
     """
     written: list[Path] = []
-    for name, body in ((CMAKE_FILE, CMAKE_TEMPLATE), (CI_FILE, CI_TEMPLATE)):
+    for name, body in ((CMAKE_FILE, CMAKE_TEMPLATE), (CI_FILE, ci_script())):
         path = root / name
         if path.exists():
             continue

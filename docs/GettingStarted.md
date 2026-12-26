@@ -29,4 +29,4 @@ A decomp names its console in `cakeunbake.toml`, as the [plugin contract](Plugin
 
 ## Working on the framework
 
-`bin/test`, `bin/lint` and `bin/hygiene` MUST pass before a change is sent. The first run makes `.venv` with the core and every plugin.
+`bin/test`, `bin/lint` and `bin/hygiene` MUST pass before a change is sent, and `ci/build` runs all three. The first run makes `.venv` with the core and every plugin.

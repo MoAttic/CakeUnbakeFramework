@@ -70,7 +70,7 @@ from cakeunbake.guard.cheats import (
 )
 from cakeunbake.guard.fields import Readers
 from cakeunbake.guard.source import Definition, definitions, in_library, language, line_of, strip
-from cakeunbake.language import header_suffixes, is_header
+from cakeunbake.language import for_path, header_suffixes, is_header
 from cakeunbake.plugin import ConsolePlugin
 from cakeunbake.project import Project, ProjectError
 
@@ -472,13 +472,23 @@ def _owner_include(project: Project, rel: str, text: str, stem: str, defs: list[
     included = {os.path.splitext(os.path.basename(m.group(1)))[0] for m in INCLUDE.finditer(text)}
     if stem in included:
         return []
-    owned = any(
-        any(p.stem == stem for p in root.rglob(f"{stem}{suffix}", case_sensitive=False))
-        for root in (*project.include, project.root / os.path.dirname(rel))
-        if root.is_dir()
-        for suffix in header_suffixes()
+    owner = next(
+        (
+            p.name
+            for root in (*project.include, project.root / os.path.dirname(rel))
+            if root.is_dir()
+            for suffix in header_suffixes()
+            for p in root.rglob(f"{stem}{suffix}", case_sensitive=False)
+            if p.stem == stem
+        ),
+        None,
     )
-    why = f"include {stem}.h" if owned else f"no owning header {stem}.h exists, add it under include"
+    if owner:
+        why = f"include {owner}"
+    else:
+        unit = for_path(rel)
+        wanted = " or ".join(f"{stem}{suffix}" for suffix in (unit.headers if unit else header_suffixes()))
+        why = f"no owning header {wanted} exists, add it under include"
     return [
         Finding(rel, d.line, "header.owner-include", f"{d.name} is defined without its owning header, {why}")
         for d in exported

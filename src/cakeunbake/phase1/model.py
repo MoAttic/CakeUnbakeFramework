@@ -17,11 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cakeunbake import tsv
+from cakeunbake.language import for_path
 from cakeunbake.project import ProjectError
 
 UNIT_COLUMNS = ("path", "region", "start", "end", "kind")
 SYMBOL_COLUMNS = ("name", "address", "size", "kind", "unit")
-SOURCE_SUFFIXES = (".c", ".cpp", ".cc", ".cxx", ".s", ".S")
 FUNCTION_COLUMNS = ("name", "address", "size", "unit", "state", "score", "source", "reason")
 MEASURED_COLUMNS = ("name", "address", "size", "unit", "state", "score", "source")
 """The columns of `build/<v>/functions.tsv` that phase, report and the rename proof read, whoever built it."""
@@ -40,8 +40,7 @@ class Unit:
 
     @property
     def stem(self) -> str:
-        root, suffix = os.path.splitext(self.path)
-        return root if suffix in (*SOURCE_SUFFIXES, ".dsm", ".vsm", ".asm") else self.path
+        return os.path.splitext(self.path)[0] if for_path(self.path) else self.path
 
     def holds(self, address: int) -> bool:
         return self.start <= address < self.end

@@ -26,11 +26,11 @@ import re
 from pathlib import Path
 
 from cakeunbake.guard.cache import Finding
+from cakeunbake.language import is_c_family
 
 WORKFLOW_DIR = ".github/workflows"
 FIRST_RUN_CALL = "shimmy_firstrun_ensure"
 HAND_ROLLED = (".extracting", ".previous-")
-SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp"})
 MARKER_FILES = frozenset({".cmake", ".txt", ".sh", ".yml"})
 MD_LINES = 150
 MD_BYTES = 8 * 1024
@@ -135,7 +135,7 @@ def check(root: Path) -> list[Finding]:
             Finding("release.marker", "packaging", "the Portable archive needs portable.txt beside the game")
         )
 
-    sources = [p for p in files if p.suffix.lower() in SOURCE_SUFFIXES]
+    sources = [p for p in files if is_c_family(p.name)]
     texts = {p.relative_to(root).as_posix(): p.read_text(errors="replace") for p in sources}
     if texts and not any(FIRST_RUN_CALL in t for t in texts.values()):
         findings.append(Finding("release.first-run", "shim", f"the game must call {FIRST_RUN_CALL} before it boots"))

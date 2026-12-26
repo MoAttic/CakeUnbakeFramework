@@ -11,10 +11,9 @@ import re
 from collections import Counter
 
 from cakeunbake.dig.base import Absent, DigInput, Find, Found, hex32, hexoff
+from cakeunbake.language import for_path, suffixes
 from cakeunbake.tsv import escape
 
-SOURCE = re.compile(r"\.(c|h|s|cpp|cc|cxx|hpp|asm|inc|dsm|vsm|vcl)$", re.I)
-ASSERT_PATH = re.compile(r"(?P<path>[\w./\\-]+\.(?:c|cpp|cc|h|hpp|s))\b[\"']?[:(, ]+(?:line\s*)?(?P<line>\d+)", re.I)
 PRINTF_LABEL = re.compile(r"^\s*\[?(?P<label>[A-Za-z_][A-Za-z0-9_:]{2,})(?:\(\))?\]?\s*[:>-]\s")
 FORMAT = re.compile(r"%[-+ 0#]*(\d+|\*)?(\.\d+)?[hlLqjzt]*[diouxXeEfgGcspn]")
 VERSION = re.compile(
@@ -34,11 +33,17 @@ MEANING = {
 }
 
 
+def assert_path() -> re.Pattern[str]:
+    """A source path of any installed language followed by a line number."""
+    names = "|".join(re.escape(suffix) for suffix in suffixes())
+    return re.compile(rf"(?P<path>[\w./\\-]+(?:{names}))\b[\"']?[:(, ]+(?:line\s*)?(?P<line>\d+)", re.I)
+
+
 def classify(text: str) -> str:
     stripped = text.strip()
-    if SOURCE.search(stripped) and " " not in stripped:
+    if for_path(stripped) and " " not in stripped:
         return "source path" if ("/" in stripped or "\\" in stripped) else "source file"
-    if ASSERT_PATH.search(text):
+    if assert_path().search(text):
         return "assert path"
     if PRINTF_LABEL.match(text) and (FORMAT.search(text) or text.rstrip().endswith(("\n", "!", "."))):
         return "printf label"
@@ -91,7 +96,7 @@ class Strings:
                     continue
                 name = escape(text)
                 if kind == "assert path":
-                    match = ASSERT_PATH.search(text)
+                    match = assert_path().search(text)
                     assert match is not None
                     name = match.group("path")
                 elif kind == "printf label":

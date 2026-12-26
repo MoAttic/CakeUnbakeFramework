@@ -20,12 +20,11 @@ from pathlib import Path
 
 from cakeunbake.guard.cache import Finding
 from cakeunbake.guard.source import strip
+from cakeunbake.language import dialect_of, is_c_family, is_header
 
 TIMEOUT_SECONDS = 0.1
 WORKFLOW_DIR = ".github/workflows"
 UNIT_DIRS = ("tests", "test")
-SOURCE_SUFFIXES = frozenset({".c", ".cc", ".cpp", ".cxx"})
-HEADER_SUFFIXES = frozenset({".h"})
 
 C23_DECLARED = re.compile(r"\b(?:CMAKE_C_STANDARD|C_STANDARD)\s+23\b|-std=(?:c|gnu)23\b")
 CXX_GUARD = re.compile(r"__cplusplus|\bnamespace\b|\btemplate\s*<|\bclass\s+\w+\s*[:{]")
@@ -98,7 +97,11 @@ def sanitizer_findings(root: Path, files: list[Path]) -> list[Finding]:
 
 
 def unit_tests(root: Path, files: list[Path]) -> list[Path]:
-    return [p for p in files if p.suffix.lower() in SOURCE_SUFFIXES and p.relative_to(root).parts[0] in UNIT_DIRS]
+    return [
+        p
+        for p in files
+        if is_c_family(p.name) and not is_header(p.name) and p.relative_to(root).parts[0] in UNIT_DIRS
+    ]
 
 
 def timeout_findings(cmake: str, tests: list[Path]) -> list[Finding]:
@@ -132,10 +135,13 @@ def io_findings(root: Path, tests: list[Path]) -> list[Finding]:
 def header_findings(root: Path, files: list[Path]) -> list[Finding]:
     out: list[Finding] = []
     for path in files:
+        if not is_header(path.name):
+            continue
         rel = path.relative_to(root).as_posix()
-        if path.suffix.lower() in (".hpp", ".hh", ".hxx"):
+        dialect = dialect_of(path.name)
+        if dialect == "c++":
             out.append(Finding("quality.c23-header", rel, "a C++ header in a tree that declares C23"))
-        elif path.suffix.lower() in HEADER_SUFFIXES:
+        elif dialect == "c":
             text = _read(path)
             code = strip(text)
             guard = CXX_GUARD.search(code) or EXTERN_C.search(text)

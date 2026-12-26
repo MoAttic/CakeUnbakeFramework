@@ -24,7 +24,9 @@ A console extends `ConsolePlugin` from `cakeunbake.plugin`.
 
 ## Language plugins
 
-A language extends `LanguagePlugin` from `cakeunbake.language`. It holds `name`, `title`, `suffixes`, `headers` and `argv(console, toolchain, source, output, includes)`.
+A language extends `LanguagePlugin` from `cakeunbake.language`. It holds `name`, `title`, `suffixes`, `headers`, `dialect` and `argv(console, toolchain, source, output, includes)`.
+
+`dialect` MUST be `c`, `c++`, `asm` or `other`. The core keeps no suffix list, so the guardrails, the unit map and the dig ask the installed languages which files are source and which belong to the C family.
 
 - `c` owns `.c` and `.h`. It needs `[toolchain] cc`.
 - `cpp` owns `.cpp`, `.cc`, `.cxx`, `.hpp`, `.hh` and `.hxx`. It needs `[toolchain] cxx`.

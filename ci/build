@@ -1,0 +1,7 @@
+#!/bin/sh
+# The full check of this repository: the tests, ruff and mypy, then the hygiene rules. CI runs the same three.
+set -eu
+cd "$(dirname "$0")/.."
+bin/test
+bin/lint
+bin/hygiene

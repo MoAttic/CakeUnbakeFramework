@@ -13,6 +13,7 @@ from cakeunbake.project import Toolchain
 class CxxLanguage(LanguagePlugin):
     name = "cpp"
     title = "C++"
+    dialect = "c++"
     suffixes = (".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx")
     headers = (".hpp", ".hh", ".hxx")
 

@@ -98,9 +98,7 @@ def sanitizer_findings(root: Path, files: list[Path]) -> list[Finding]:
 
 def unit_tests(root: Path, files: list[Path]) -> list[Path]:
     return [
-        p
-        for p in files
-        if is_c_family(p.name) and not is_header(p.name) and p.relative_to(root).parts[0] in UNIT_DIRS
+        p for p in files if is_c_family(p.name) and not is_header(p.name) and p.relative_to(root).parts[0] in UNIT_DIRS
     ]
 
 

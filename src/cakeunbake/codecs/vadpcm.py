@@ -5,8 +5,9 @@ two halves of 8. A book holds, for each predictor, 8 weights of the second last 
 
 The encoder is given no frame headers. For every predictor it searches the nibbles that rebuild the samples, at each
 shift. A clamped sample leaves its residual open, so there the search tries each nibble that reaches the limit. More
-than one choice can rebuild the same samples, so it then chooses as the game banks do: the predictor with the least
-residual energy, the widest shift for it, and shift 0 for a frame of zero nibbles.
+than one choice can rebuild the same samples, so it then chooses as the game banks do: the widest shift for each
+predictor, then the predictor with the least residual energy in steps of its shift, and shift 0 for a frame of zero
+nibbles.
 """
 
 from __future__ import annotations
@@ -24,12 +25,17 @@ class VadpcmError(ValueError):
     """Frames, samples or a book that the format cannot hold."""
 
 
-def _check(book: Book) -> None:
+def check_book(book: Book) -> None:
     if not 1 <= len(book) <= 16 or any(len(weights) != 2 * HALF for weights in book):
         raise VadpcmError("a book holds 1 to 16 predictors of 16 weights each")
 
 
-def _predict(weights: Sequence[int], older: int, newer: int, residuals: list[int]) -> int:
+def clamp(value: int) -> int:
+    return max(LOW, min(HIGH, value))
+
+
+def predict(weights: Sequence[int], older: int, newer: int, residuals: Sequence[int]) -> int:
+    """The prediction of the next sample of a half, after the residuals its earlier samples took."""
     step = len(residuals)
     total = weights[step] * older + weights[HALF + step] * newer
     for back in range(step):
@@ -37,24 +43,40 @@ def _predict(weights: Sequence[int], older: int, newer: int, residuals: list[int
     return total >> 11
 
 
+def nibbles_of(frame: bytes) -> list[int]:
+    return [nibble - (nibble >> 3 << 4) for byte in frame[1:] for nibble in (byte >> 4, byte & 15)]
+
+
+def pack_frame(shift: int, predictor: int, nibbles: Sequence[int]) -> bytes:
+    pairs = zip(nibbles[::2], nibbles[1::2], strict=True)
+    return bytes([shift << 4 | predictor, *((high & 15) << 4 | low & 15 for high, low in pairs)])
+
+
+def decode_frame(frame: bytes, book: Book, older: int, newer: int) -> list[int]:
+    """The 16 samples of a frame that follows `older` and `newer`."""
+    shift, predictor = frame[0] >> 4, frame[0] & 15
+    if shift >= SHIFTS or predictor >= len(book):
+        raise VadpcmError(f"a frame has head {frame[0]:#x}")
+    nibbles = nibbles_of(frame)
+    out: list[int] = []
+    for half in (0, HALF):
+        residuals: list[int] = []
+        for nibble in nibbles[half : half + HALF]:
+            value = predict(book[predictor], older, newer, residuals)
+            residuals.append(nibble << shift)
+            out.append(clamp(value + residuals[-1]))
+        older, newer = out[-2:]
+    return out
+
+
 def decode(data: bytes, book: Book) -> list[int]:
     """16 samples for each frame, clamped to 16 bits as the console clamps them."""
-    _check(book)
+    check_book(book)
     if len(data) % FRAME:
         raise VadpcmError("the data is not whole frames")
     out = [0, 0]
     for at in range(0, len(data), FRAME):
-        shift, predictor = data[at] >> 4, data[at] & 15
-        if shift >= SHIFTS or predictor >= len(book):
-            raise VadpcmError(f"frame {at // FRAME} has head {data[at]:#x}")
-        for half in (1, 5):
-            older, newer = out[-2:]
-            residuals: list[int] = []
-            for byte in data[at + half : at + half + 4]:
-                for nibble in (byte >> 4, byte & 15):
-                    value = _predict(book[predictor], older, newer, residuals)
-                    residuals.append((nibble - (nibble >> 3 << 4)) << shift)
-                    out.append(max(LOW, min(HIGH, value + residuals[-1])))
+        out += decode_frame(data[at : at + FRAME], book, out[-2], out[-1])
     return out[2:]
 
 
@@ -71,7 +93,7 @@ def _half(
         if len(residuals) == HALF:
             return 0
         sample = samples[len(residuals)]
-        need = sample - _predict(weights, older, newer, residuals)
+        need = sample - predict(weights, older, newer, residuals)
         # A clamped sample is rebuilt by any residual that reaches the limit. The nearest one is tried first.
         if sample == HIGH:
             choices = range(max(-8, -(-need // scale)), 8)
@@ -95,10 +117,11 @@ def _half(
     energy = search()
     if energy is None:
         return None
-    return [residual // scale & 15 for residual in residuals], energy
+    return [residual // scale for residual in residuals], energy
 
 
-def _frame(samples: Sequence[int], book: Book, older: int, newer: int) -> bytes | None:
+def fit_frame(samples: Sequence[int], book: Book, older: int, newer: int) -> bytes | None:
+    """The frame that rebuilds 16 samples exactly, or None when this book has none."""
     best: tuple[int, int] | None = None
     out = None
     for predictor, weights in enumerate(book):
@@ -109,25 +132,24 @@ def _frame(samples: Sequence[int], book: Book, older: int, newer: int) -> bytes 
             second = _half(samples[HALF:], weights, shift, samples[HALF - 2], samples[HALF - 1])
             if second is None:
                 continue
-            rank = (first[1] + second[1], predictor)
+            # The energy in steps of the shift, scaled to steps of the widest shift so predictors compare.
+            rank = ((first[1] + second[1]) << 2 * (SHIFTS - 1 - shift), predictor)
             if best is None or rank < best:
                 nibbles = first[0] + second[0]
-                pairs = zip(nibbles[::2], nibbles[1::2], strict=True)
-                head = (shift if any(nibbles) else 0) << 4 | predictor
-                best, out = rank, bytes([head, *(high << 4 | low for high, low in pairs)])
+                best, out = rank, pack_frame(shift if any(nibbles) else 0, predictor, nibbles)
             break  # the widest shift of a predictor is the one it is ranked by
     return out
 
 
 def encode(samples: Sequence[int], book: Book) -> bytes:
     """The frames of `samples`. Only samples that a decoder can produce with this book encode."""
-    _check(book)
+    check_book(book)
     if len(samples) % SAMPLES:
         raise VadpcmError("the samples are not whole frames")
     out = bytearray()
     older = newer = 0
     for at in range(0, len(samples), SAMPLES):
-        frame = _frame(samples[at : at + SAMPLES], book, older, newer)
+        frame = fit_frame(samples[at : at + SAMPLES], book, older, newer)
         if frame is None:
             raise VadpcmError(f"no frame of this book rebuilds the samples at {at}")
         out += frame
